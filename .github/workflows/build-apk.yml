@@ -46,12 +46,20 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Build Debug APK
+      - name: Cache debug keystore for consistent updates
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: mymoneytracker-debug-keystore-v1
+
+      - name: Build Fast Shrunk APK (Release)
         working-directory: android-project
-        run: gradle assembleDebug --stacktrace
+        run: |
+          gradle assembleRelease --stacktrace
+          ls -lh app/build/outputs/apk/release/app-release.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MyMoneyTracker-debug-apk
-          path: android-project/app/build/outputs/apk/debug/app-debug.apk
+          name: MyMoneyTracker-fast-apk
+          path: android-project/app/build/outputs/apk/release/app-release.apk

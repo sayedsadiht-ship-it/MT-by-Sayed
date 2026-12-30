@@ -194,11 +194,11 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
-      "description": "Private user account summary, profile metadata, and PIN verifier (owner-only read/write)."
+      "description": "Private user account summary, profile metadata, and PIN verifier (owner read/write, verified app admin read/list/update)."
     },
     "/users/{userId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
-      "description": "Private append-only income and expense history subcollection for each user."
+      "description": "Private append-only income and expense history subcollection for each user (owner read/create, verified app admin read/list/create)."
     }
   }
 }

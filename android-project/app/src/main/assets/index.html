@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#173f35">
 <meta name="description" content="Personal money tracker with income, expense history, cloud sync, and PIN lock.">
-<title>My Money Tracker</title>
+<title>Money Tracker</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#13251f;background:#f3f8f6;-webkit-tap-highlight-color:transparent}
 *{box-sizing:border-box}
@@ -203,9 +203,35 @@ body.dark .mini-key{background:#192823;border-color:#263a33;color:#edf5f1}
 body.dark .mini-key.alt{background:#101a16;border-color:#22332d;color:#92aea3}
 body.dark .mini-key:active{background:#22352f}
 body.dark .mini-pin-forgot{color:#6ee7b7}
+.splash-screen{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(145deg,#0f2922 0%,#0d7363 52%,#0284c7 100%);color:white;transition:opacity .38s ease,transform .38s ease}
+.splash-screen.leave{opacity:0;transform:scale(1.05);pointer-events:none}
+.splash-logo-wrap{position:relative;display:flex;align-items:center;justify-content:center}
+.splash-ring{position:absolute;width:84px;height:84px;border-radius:26px;border:2px solid rgba(167,243,208,.7);animation:spRing 1.05s ease-out .15s infinite}
+.splash-logo{position:relative;width:84px;height:84px;border-radius:26px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.35);display:flex;align-items:center;justify-content:center;font-size:42px;font-weight:700;color:white;box-shadow:0 18px 40px rgba(0,0,0,.28);backdrop-filter:blur(8px);animation:spPop .62s cubic-bezier(.22,1,.36,1) forwards}
+.splash-text{margin-top:20px;text-align:center;opacity:0;animation:spUp .5s cubic-bezier(.22,1,.36,1) .22s forwards}
+.splash-title{font-size:25px;font-weight:700;letter-spacing:-.02em;color:white}
+.splash-sub{margin-top:4px;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:rgba(209,250,229,.88)}
+.splash-track{margin-top:24px;width:120px;height:4px;border-radius:999px;background:rgba(255,255,255,.22);overflow:hidden}
+.splash-bar{width:100%;height:100%;border-radius:999px;background:linear-gradient(90deg,#a7f3d0,#ffffff,#bae6fd);transform-origin:left center;transform:scaleX(0);animation:spBar .95s cubic-bezier(.4,0,.2,1) .15s forwards}
+@keyframes spPop{0%{opacity:0;transform:scale(.55) translateY(10px)}65%{opacity:1;transform:scale(1.07) translateY(0)}100%{opacity:1;transform:scale(1) translateY(0)}}
+@keyframes spRing{0%{opacity:.55;transform:scale(.85)}100%{opacity:0;transform:scale(1.65)}}
+@keyframes spUp{0%{opacity:0;transform:translateY(12px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes spBar{0%{transform:scaleX(0)}100%{transform:scaleX(1)}}
+@media (prefers-reduced-motion:reduce){.splash-logo,.splash-ring,.splash-text,.splash-bar{animation:none!important;opacity:1!important;transform:none!important}}
 </style>
 </head>
 <body>
+<div id="appSplash" class="splash-screen" role="presentation" aria-hidden="false">
+  <div class="splash-logo-wrap">
+    <span class="splash-ring"></span>
+    <div class="splash-logo">৳</div>
+  </div>
+  <div class="splash-text">
+    <div class="splash-title">Money Tracker</div>
+    <div class="splash-sub">Smart Personal Finance</div>
+  </div>
+  <div class="splash-track"><div class="splash-bar"></div></div>
+</div>
 <header class="topbar">
   <div class="topbar-left">
     <button id="profileBtn" class="avatar-btn" aria-label="Open profile" title="Profile">
@@ -328,6 +354,10 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
     <button id="darkModeToggle" class="drawer-toggle" type="button" role="switch" aria-checked="false">
       <span>Dark Mode</span>
       <span id="darkModeTrack" class="switch-track"><span class="switch-thumb"></span></span>
+    </button>
+    <button id="drawerAdminBtn" class="drawer-toggle hidden" type="button" style="background:linear-gradient(90deg,#134e4a,#0f766e,#0284c7);color:white;border-color:transparent;font-weight:700">
+      <span>🛡 Admin Panel</span>
+      <span style="font-size:10px;opacity:.85;text-transform:uppercase">Owner</span>
     </button>
     <div class="drawer-empty">More sections coming soon.</div>
     <div class="drawer-footer">
@@ -577,6 +607,79 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
     <button id="sessionSwitchBtn" type="button" class="unlock-btn" style="margin-top:0;height:44px;font-size:13px;background:linear-gradient(90deg,#10b981,#0284c7);color:white">Switch to This Device</button>
     <button id="sessionRetryBtn" type="button" class="lock-ghost" style="margin-top:8px">Try Again</button>
     <button id="sessionSignOutBtn" type="button" class="lock-ghost" style="margin-top:8px;color:#fde68a">Sign Out</button>
+  </div>
+</div>
+
+<div id="adminOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="Admin Panel" style="z-index:1150">
+  <div class="modal" style="padding:0;overflow:hidden;display:flex;flex-direction:column;max-height:88vh">
+    <div style="display:flex;align-items:center;justify-content:space-between;background:linear-gradient(90deg,#134e4a,#0f766e,#0284c7);color:white;padding:12px 14px">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0">
+        <button id="adminBackBtn" type="button" class="icon-btn hidden" style="min-width:30px;height:30px;background:rgba(255,255,255,.18);color:white;border-color:transparent" aria-label="Back">←</button>
+        <div style="min-width:0">
+          <div id="adminHeaderTitle" style="font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Admin Panel</div>
+          <div id="adminHeaderSub" style="font-size:10px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">0 accounts</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button id="adminRefreshBtn" type="button" class="icon-btn" style="min-width:30px;height:30px;background:rgba(255,255,255,.18);color:white;border-color:transparent" aria-label="Refresh">↻</button>
+        <button id="adminCloseBtn" type="button" class="icon-btn" style="min-width:30px;height:30px;background:rgba(255,255,255,.18);color:white;border-color:transparent" aria-label="Close">×</button>
+      </div>
+    </div>
+    <div style="padding:12px;overflow-y:auto;flex:1">
+      <div id="adminError" class="error" style="margin-bottom:8px"></div>
+      <div id="adminListView">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Users</div><div id="admTotalUsers" style="font-size:17px;font-weight:700">0</div></div>
+          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Balance</div><div id="admTotalBalance" style="font-size:15px;font-weight:700;color:#10b981">৳0</div></div>
+          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Income</div><div id="admTotalIncome" style="font-size:14px;font-weight:700;color:#0284c7">৳0</div></div>
+          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Spent</div><div id="admTotalSpent" style="font-size:14px;font-weight:700;color:#0d9488">৳0</div></div>
+        </div>
+        <input id="adminSearchInput" type="text" placeholder="Search user name or contact..." style="margin-top:10px;min-height:38px;font-size:12px;padding:8px 10px">
+        <div id="adminUsersList" style="margin-top:10px;display:flex;flex-direction:column;gap:8px"></div>
+      </div>
+      <div id="adminDetailView" class="hidden">
+        <div class="box" style="margin:0 0 10px">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px">Edit Account &amp; Totals</div>
+          <label for="admEditName" style="font-size:10px;margin-top:0">Name</label>
+          <input id="admEditName" type="text" maxlength="80" style="min-height:36px;font-size:12px;padding:6px 8px">
+          <label for="admEditContact" style="font-size:10px">Phone / Email</label>
+          <input id="admEditContact" type="text" maxlength="120" style="min-height:36px;font-size:12px;padding:6px 8px">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:6px">
+            <div><label for="admEditBalance" style="font-size:10px;margin:0">Balance</label><input id="admEditBalance" type="number" step="0.01" min="0" style="min-height:34px;font-size:12px;padding:4px 6px"></div>
+            <div><label for="admEditIncome" style="font-size:10px;margin:0">Income</label><input id="admEditIncome" type="number" step="0.01" min="0" style="min-height:34px;font-size:12px;padding:4px 6px"></div>
+            <div><label for="admEditSpent" style="font-size:10px;margin:0">Spent</label><input id="admEditSpent" type="number" step="0.01" min="0" style="min-height:34px;font-size:12px;padding:4px 6px"></div>
+          </div>
+          <button id="admSaveUserBtn" type="button" class="primary" style="min-height:38px;font-size:12px;margin-top:8px">Save Changes</button>
+        </div>
+        <div class="btn-row" style="margin:0 0 10px">
+          <button id="admResetPinBtn" type="button" class="btn-sm">Reset PIN</button>
+          <button id="admUnlockDevBtn" type="button" class="btn-sm">Unlock Device</button>
+        </div>
+        <div class="box" style="margin:0 0 10px">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px">Add Entry for User</div>
+          <div class="btn-row" style="margin:0 0 6px">
+            <button id="admTxModeAdd" type="button" class="btn-sm green">+ Add Money</button>
+            <button id="admTxModeExp" type="button" class="btn-sm">Add Expense</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            <input id="admTxAmount" type="number" step="0.01" min="0.01" placeholder="Amount" style="min-height:36px;font-size:12px;padding:6px 8px">
+            <select id="admTxCategory" class="hidden" style="min-height:36px;font-size:12px;padding:6px 8px">
+              <option value="Fuel">Fuel</option>
+              <option value="House Rent">House Rent</option>
+              <option value="Electricity Bill">Electricity Bill</option>
+              <option value="Groceries">Groceries</option>
+              <option value="Mini Spends" selected>Mini Spends</option>
+            </select>
+          </div>
+          <input id="admTxNote" type="text" maxlength="500" placeholder="Note (optional)" style="min-height:36px;font-size:12px;padding:6px 8px;margin-top:6px">
+          <button id="admTxSaveBtn" type="button" class="btn-sm dark" style="width:100%;margin-top:6px;min-height:36px">Save Entry</button>
+        </div>
+        <div class="box" style="margin:0">
+          <div id="admTxCountTitle" style="font-size:12px;font-weight:700;margin-bottom:6px">Transactions (0)</div>
+          <div id="admTxList" style="max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:6px"></div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -876,6 +979,8 @@ function renderProfile() {
   $('signedInAs').style.color = p.name ? (isDarkMode() ? '#eaf2ee' : '#17221d') : (isDarkMode() ? '#96ada3' : '#5c6d64');
   $('drawerProfileName').textContent = p.name || 'My Profile';
   $('drawerProfileContact').textContent = authSession ? authSession.email : (p.contact || 'Tap to edit profile');
+  const isAdminUser = Boolean(authSession && authSession.emailVerified && String(authSession.email || '').toLowerCase() === 'sayedsadi.ht@gmail.com');
+  $('drawerAdminBtn').classList.toggle('hidden', !isAdminUser);
   renderCloudUI();
   renderPinUI();
 }
@@ -1748,6 +1853,11 @@ window.onBackupImported = function(jsonText) {
 
 window.onAndroidBack = function() {
   if (sessionBlocked && isOnline()) return true;
+  if (!$('adminOverlay').classList.contains('hidden')) {
+    if (!$('adminDetailView').classList.contains('hidden')) { showAdminListView(); }
+    else { $('adminOverlay').classList.add('hidden'); }
+    return true;
+  }
   if (isLocked) {
     if (!$('lockForgotView').classList.contains('hidden') || !$('lockNewPinView').classList.contains('hidden')) {
       setLockView('keypad');
@@ -2327,6 +2437,325 @@ window.addEventListener('offline', () => {
   renderCloudUI();
 });
 
+// --- Verified Owner Admin Panel ---
+const ADMIN_EMAIL = 'sayedsadi.ht@gmail.com';
+let adminUsers = [];
+let adminSelectedUid = null;
+let adminTxMode = 'add';
+
+function isCurrentAdmin() {
+  return Boolean(authSession && authSession.emailVerified && String(authSession.email || '').toLowerCase() === ADMIN_EMAIL);
+}
+function showAdminListView() {
+  adminSelectedUid = null;
+  $('adminBackBtn').classList.add('hidden');
+  $('adminRefreshBtn').classList.remove('hidden');
+  $('adminDetailView').classList.add('hidden');
+  $('adminListView').classList.remove('hidden');
+  $('adminHeaderTitle').textContent = 'Admin Panel';
+  $('adminHeaderSub').textContent = adminUsers.length + ' accounts';
+  renderAdminUsersList();
+}
+function renderAdminUsersList() {
+  const q = $('adminSearchInput').value.trim().toLowerCase();
+  let sumBal = 0, sumInc = 0, sumSp = 0;
+  for (const u of adminUsers) { sumBal += u.balance; sumInc += u.income; sumSp += u.spent; }
+  $('admTotalUsers').textContent = String(adminUsers.length);
+  $('admTotalBalance').textContent = money(round2(sumBal));
+  $('admTotalIncome').textContent = money(round2(sumInc));
+  $('admTotalSpent').textContent = money(round2(sumSp));
+  const list = $('adminUsersList');
+  list.textContent = '';
+  const filtered = adminUsers.filter(u => !q || u.name.toLowerCase().includes(q) || u.contact.toLowerCase().includes(q) || u.uid.toLowerCase().includes(q));
+  if (!filtered.length) {
+    const empty = document.createElement('div');
+    empty.className = 'hint';
+    empty.style.cssText = 'text-align:center;padding:16px 0';
+    empty.textContent = 'No accounts found.';
+    list.appendChild(empty);
+    return;
+  }
+  for (const u of filtered) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'box';
+    btn.style.cssText = 'margin:0;width:100%;text-align:left;cursor:pointer;padding:10px';
+    const top = document.createElement('div');
+    top.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:flex-start';
+    const left = document.createElement('div');
+    left.style.minWidth = '0';
+    const nm = document.createElement('div');
+    nm.style.cssText = 'font-size:13px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    nm.textContent = u.name || 'Unnamed User';
+    const ct = document.createElement('div');
+    ct.className = 'hint';
+    ct.style.cssText = 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+    ct.textContent = u.contact || (u.uid.slice(0, 14) + '…');
+    left.appendChild(nm); left.appendChild(ct);
+    const right = document.createElement('div');
+    right.style.cssText = 'text-align:right;flex-shrink:0';
+    const bl = document.createElement('div');
+    bl.style.cssText = 'font-size:13px;font-weight:700;color:#10b981';
+    bl.textContent = money(u.balance);
+    const ps = document.createElement('div');
+    ps.className = 'hint';
+    ps.style.fontSize = '10px';
+    ps.textContent = u.pinEnabled ? 'PIN ON' : 'PIN OFF';
+    right.appendChild(bl); right.appendChild(ps);
+    top.appendChild(left); top.appendChild(right);
+    const bot = document.createElement('div');
+    bot.className = 'hint';
+    bot.style.cssText = 'display:flex;justify-content:space-between;font-size:10px;margin-top:6px;padding-top:6px;border-top:1px solid rgba(128,128,128,.2)';
+    const i1 = document.createElement('span'); i1.textContent = 'In: ' + money(u.income);
+    const i2 = document.createElement('span'); i2.textContent = 'Spent: ' + money(u.spent);
+    const i3 = document.createElement('span'); i3.textContent = u.activeDeviceId ? (u.activeDeviceLabel || 'Active') : 'Idle';
+    bot.appendChild(i1); bot.appendChild(i2); bot.appendChild(i3);
+    btn.appendChild(top); btn.appendChild(bot);
+    btn.onclick = () => openAdminUserDetail(u);
+    list.appendChild(btn);
+  }
+}
+async function loadAdminUsers() {
+  if (!isCurrentAdmin()) return;
+  $('adminError').textContent = '';
+  $('adminHeaderSub').textContent = 'Loading...';
+  try {
+    const token = await ensureIdToken();
+    const res = await fetch(FIRESTORE_BASE + '/users?pageSize=200', { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) throw new Error('Could not load accounts (' + res.status + ')');
+    const json = await res.json();
+    const docs = Array.isArray(json.documents) ? json.documents : [];
+    adminUsers = docs.map(d => {
+      const f = d.fields || {};
+      const parts = String(d.name || '').split('/');
+      return {
+        uid: parts[parts.length - 1] || '',
+        name: readFirestoreStr(f.name),
+        contact: readFirestoreStr(f.contact),
+        balance: round2(readFirestoreNum(f.balance)),
+        income: round2(readFirestoreNum(f.income)),
+        spent: round2(readFirestoreNum(f.spent)),
+        pinEnabled: Boolean(f.pinEnabled && f.pinEnabled.booleanValue),
+        activeDeviceId: readFirestoreStr(f.activeDeviceId),
+        activeDeviceLabel: readFirestoreStr(f.activeDeviceLabel),
+        syncVersion: Math.max(0, Math.floor(readFirestoreNum(f.syncVersion)))
+      };
+    }).sort((a, b) => b.balance - a.balance);
+    $('adminHeaderSub').textContent = adminUsers.length + ' accounts';
+    renderAdminUsersList();
+  } catch (e) {
+    $('adminError').textContent = String(e.message || 'Could not load accounts.');
+    $('adminHeaderSub').textContent = 'Error';
+  }
+}
+async function openAdminUserDetail(u) {
+  adminSelectedUid = u.uid;
+  $('adminError').textContent = '';
+  $('adminBackBtn').classList.remove('hidden');
+  $('adminRefreshBtn').classList.add('hidden');
+  $('adminListView').classList.add('hidden');
+  $('adminDetailView').classList.remove('hidden');
+  $('adminHeaderTitle').textContent = u.name || 'Unnamed User';
+  $('adminHeaderSub').textContent = u.contact || u.uid;
+  $('admEditName').value = u.name;
+  $('admEditContact').value = u.contact;
+  $('admEditBalance').value = String(u.balance);
+  $('admEditIncome').value = String(u.income);
+  $('admEditSpent').value = String(u.spent);
+  $('admResetPinBtn').disabled = !u.pinEnabled;
+  $('admResetPinBtn').textContent = u.pinEnabled ? 'Reset PIN' : 'PIN is OFF';
+  $('admUnlockDevBtn').disabled = !u.activeDeviceId;
+  $('admUnlockDevBtn').textContent = u.activeDeviceId ? 'Unlock Device' : 'No Lock';
+  $('admTxAmount').value = '';
+  $('admTxNote').value = '';
+  setAdmTxMode('add');
+  await loadAdminUserTxs(u.uid);
+}
+async function loadAdminUserTxs(uid) {
+  const box = $('admTxList');
+  box.textContent = '';
+  $('admTxCountTitle').textContent = 'Transactions (...)';
+  try {
+    const token = await ensureIdToken();
+    const res = await fetch(FIRESTORE_BASE + '/users/' + uid + '/transactions?pageSize=100', { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) throw new Error('Load failed');
+    const json = await res.json();
+    const docs = Array.isArray(json.documents) ? json.documents : [];
+    const items = docs.map(d => {
+      const f = d.fields || {};
+      const tsStr = f.createdAt && f.createdAt.timestampValue ? f.createdAt.timestampValue : '';
+      return {
+        mode: readFirestoreStr(f.mode) === 'add' ? 'add' : 'expense',
+        amount: round2(readFirestoreNum(f.amount)),
+        category: readFirestoreStr(f.category),
+        note: readFirestoreStr(f.note),
+        dateLabel: readFirestoreStr(f.dateLabel),
+        ms: tsStr ? Date.parse(tsStr) : 0
+      };
+    }).sort((a, b) => b.ms - a.ms);
+    $('admTxCountTitle').textContent = 'Transactions (' + items.length + ')';
+    if (!items.length) {
+      const emp = document.createElement('div'); emp.className = 'hint'; emp.style.fontSize = '11px'; emp.textContent = 'No transactions yet.';
+      box.appendChild(emp); return;
+    }
+    for (const t of items) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;justify-content:space-between;gap:8px;padding-bottom:6px;border-bottom:1px solid rgba(128,128,128,.16)';
+      const l = document.createElement('div'); l.style.minWidth = '0';
+      const ti = document.createElement('div'); ti.style.cssText = 'font-size:11px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      ti.textContent = t.mode === 'add' ? 'Added Money' : (t.category || 'Expense');
+      const sub = document.createElement('div'); sub.className = 'hint'; sub.style.cssText = 'font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      sub.textContent = (t.note ? (t.note + ' · ') : '') + t.dateLabel;
+      l.appendChild(ti); l.appendChild(sub);
+      const r = document.createElement('div');
+      r.style.cssText = 'font-size:12px;font-weight:700;flex-shrink:0;color:' + (t.mode === 'add' ? '#10b981' : '#0891b2');
+      r.textContent = (t.mode === 'add' ? '+' : '-') + money(t.amount);
+      row.appendChild(l); row.appendChild(r);
+      box.appendChild(row);
+    }
+  } catch (e) {
+    $('admTxCountTitle').textContent = 'Transactions (error)';
+  }
+}
+function setAdmTxMode(m) {
+  adminTxMode = m;
+  $('admTxModeAdd').className = 'btn-sm ' + (m === 'add' ? 'green' : '');
+  $('admTxModeExp').className = 'btn-sm ' + (m === 'expense' ? 'dark' : '');
+  $('admTxCategory').classList.toggle('hidden', m !== 'expense');
+}
+$('drawerAdminBtn').onclick = () => {
+  if (!isCurrentAdmin()) return;
+  $('menuOverlay').classList.add('hidden');
+  $('adminOverlay').classList.remove('hidden');
+  showAdminListView();
+  loadAdminUsers();
+};
+$('adminCloseBtn').onclick = () => $('adminOverlay').classList.add('hidden');
+$('adminOverlay').onclick = e => { if (e.target === $('adminOverlay')) $('adminOverlay').classList.add('hidden'); };
+$('adminBackBtn').onclick = showAdminListView;
+$('adminRefreshBtn').onclick = loadAdminUsers;
+$('adminSearchInput').oninput = renderAdminUsersList;
+$('admTxModeAdd').onclick = () => setAdmTxMode('add');
+$('admTxModeExp').onclick = () => setAdmTxMode('expense');
+$('admSaveUserBtn').onclick = async () => {
+  const u = adminUsers.find(x => x.uid === adminSelectedUid);
+  if (!u || !isCurrentAdmin()) return;
+  const nextName = $('admEditName').value.trim().slice(0, 80);
+  const nextContact = $('admEditContact').value.trim().slice(0, 120);
+  const nextBalance = clampBalance(Number($('admEditBalance').value));
+  const nextIncome = clampBalance(Number($('admEditIncome').value));
+  const nextSpent = clampBalance(Number($('admEditSpent').value));
+  const nextVer = u.syncVersion + 1;
+  try {
+    await commitWritesWithStatus([{
+      update: {
+        name: FIRESTORE_DOC_PREFIX + 'users/' + u.uid,
+        fields: {
+          ownerId: strField(u.uid),
+          name: strField(nextName),
+          contact: strField(nextContact),
+          balance: numField(nextBalance),
+          income: numField(nextIncome),
+          spent: numField(nextSpent),
+          syncVersion: { integerValue: String(nextVer) },
+          lastTxDeviceId: strField('admin_panel'),
+          lastTxClientMs: { integerValue: String(Math.floor(Date.now())) }
+        }
+      },
+      updateMask: { fieldPaths: ['name', 'contact', 'balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs'] },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
+    }]);
+    Object.assign(u, { name: nextName, contact: nextContact, balance: nextBalance, income: nextIncome, spent: nextSpent, syncVersion: nextVer });
+    $('adminHeaderTitle').textContent = nextName || 'Unnamed User';
+    $('adminHeaderSub').textContent = nextContact || u.uid;
+    notify('User account updated.');
+  } catch (e) { $('adminError').textContent = 'Could not update user account.'; }
+};
+$('admResetPinBtn').onclick = async () => {
+  const u = adminUsers.find(x => x.uid === adminSelectedUid);
+  if (!u || !isCurrentAdmin()) return;
+  try {
+    await commitWritesWithStatus([{
+      update: {
+        name: FIRESTORE_DOC_PREFIX + 'users/' + u.uid,
+        fields: { ownerId: strField(u.uid), pinEnabled: boolField(false), pinHash: strField(''), pinSalt: strField(''), pinLength: { integerValue: '0' } }
+      },
+      updateMask: { fieldPaths: ['pinEnabled', 'pinHash', 'pinSalt', 'pinLength'] },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
+    }]);
+    u.pinEnabled = false;
+    $('admResetPinBtn').disabled = true;
+    $('admResetPinBtn').textContent = 'PIN is OFF';
+    notify('User PIN reset.');
+  } catch (e) { $('adminError').textContent = 'Could not reset PIN.'; }
+};
+$('admUnlockDevBtn').onclick = async () => {
+  const u = adminUsers.find(x => x.uid === adminSelectedUid);
+  if (!u || !isCurrentAdmin()) return;
+  try {
+    await commitWritesWithStatus([{
+      update: {
+        name: FIRESTORE_DOC_PREFIX + 'users/' + u.uid,
+        fields: { ownerId: strField(u.uid), activeDeviceId: strField(''), activeDeviceLabel: strField(''), activeSessionAt: { integerValue: '0' } }
+      },
+      updateMask: { fieldPaths: ['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt'] },
+      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
+    }]);
+    u.activeDeviceId = ''; u.activeDeviceLabel = '';
+    $('admUnlockDevBtn').disabled = true;
+    $('admUnlockDevBtn').textContent = 'No Lock';
+    notify('User device lock released.');
+  } catch (e) { $('adminError').textContent = 'Could not release device lock.'; }
+};
+$('admTxSaveBtn').onclick = async () => {
+  const u = adminUsers.find(x => x.uid === adminSelectedUid);
+  if (!u || !isCurrentAdmin()) return;
+  const amount = round2(Number($('admTxAmount').value));
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000000) { $('adminError').textContent = 'Enter a valid amount.'; return; }
+  if (adminTxMode === 'expense' && amount > u.balance) { $('adminError').textContent = 'Insufficient user balance.'; return; }
+  const nextBalance = adminTxMode === 'add' ? clampBalance(round2(u.balance + amount)) : clampBalance(round2(u.balance - amount));
+  const nextIncome = adminTxMode === 'add' ? clampBalance(round2(u.income + amount)) : u.income;
+  const nextSpent = adminTxMode === 'expense' ? clampBalance(round2(u.spent + amount)) : u.spent;
+  const nextVer = u.syncVersion + 1;
+  const txId = 'adm_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  const category = adminTxMode === 'expense' ? $('admTxCategory').value : '';
+  const note = $('admTxNote').value.trim().slice(0, 500);
+  const dateLabel = timestamp();
+  try {
+    await commitWritesWithStatus([
+      {
+        update: {
+          name: FIRESTORE_DOC_PREFIX + 'users/' + u.uid,
+          fields: {
+            ownerId: strField(u.uid), balance: numField(nextBalance), income: numField(nextIncome), spent: numField(nextSpent),
+            syncVersion: { integerValue: String(nextVer) }, lastTxDeviceId: strField('admin_panel'), lastTxClientMs: { integerValue: String(Math.floor(Date.now())) }
+          }
+        },
+        updateMask: { fieldPaths: ['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs'] },
+        updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
+      },
+      {
+        update: {
+          name: FIRESTORE_DOC_PREFIX + 'users/' + u.uid + '/transactions/' + txId,
+          fields: {
+            ownerId: strField(u.uid), mode: strField(adminTxMode), amount: numField(amount),
+            category: strField(category), note: strField(note), dateLabel: strField(dateLabel)
+          }
+        },
+        currentDocument: { exists: false },
+        updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }]
+      }
+    ]);
+    u.balance = nextBalance; u.income = nextIncome; u.spent = nextSpent; u.syncVersion = nextVer;
+    $('admEditBalance').value = String(nextBalance);
+    $('admEditIncome').value = String(nextIncome);
+    $('admEditSpent').value = String(nextSpent);
+    $('admTxAmount').value = ''; $('admTxNote').value = '';
+    await loadAdminUserTxs(u.uid);
+    notify(adminTxMode === 'add' ? 'Money added for user.' : 'Expense added for user.');
+  } catch (e) { $('adminError').textContent = 'Could not save entry.'; }
+};
+
 setDefaultDateTime('add');
 setDefaultDateTime('expense');
 initDeviceId();
@@ -2339,6 +2768,15 @@ try { applyTheme(localStorage.getItem(THEME_KEY) === 'dark'); } catch (e) { appl
 render();
 if (isPinActive() && pinScope.lockApp) showLockOverlay();
 if (authSession) syncFromCloud();
+(function(){
+  const sp = $('appSplash');
+  if (!sp) return;
+  setTimeout(() => {
+    sp.classList.add('leave');
+    sp.setAttribute('aria-hidden', 'true');
+    setTimeout(() => { if (sp && sp.parentNode) sp.parentNode.removeChild(sp); }, 420);
+  }, 1050);
+})();
 </script>
 </body>
 </html>

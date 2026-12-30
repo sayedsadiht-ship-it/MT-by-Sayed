@@ -34,6 +34,7 @@ import {
   Moon,
   Pencil,
   RefreshCw,
+  Shield,
   ShieldCheck,
   Smartphone,
   Sun,
@@ -47,6 +48,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../firebase';
+import { ADMIN_EMAIL, AdminPanelModal } from './AdminPanelModal';
 import {
   EMPTY_PIN_CONFIG,
   generateSaltHex,
@@ -525,6 +527,7 @@ export function MoneyTrackerPreview() {
 
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem(THEME_KEY) === 'dark';
@@ -595,7 +598,17 @@ export function MoneyTrackerPreview() {
   const [isLocked, setIsLocked] = useState<boolean>(
     () => isPinConfigActive(initialStored.current.pinLock) && readPinScope().lockApp
   );
+  const [splashStage, setSplashStage] = useState<'visible' | 'leaving' | 'done'>('visible');
   const [balancePinOpen, setBalancePinOpen] = useState(false);
+
+  useEffect(() => {
+    const leaveTimer = window.setTimeout(() => setSplashStage('leaving'), 1050);
+    const doneTimer = window.setTimeout(() => setSplashStage('done'), 1450);
+    return () => {
+      window.clearTimeout(leaveTimer);
+      window.clearTimeout(doneTimer);
+    };
+  }, []);
   const unlockedUidRef = useRef<string | null>(null);
   const [pinEntry, setPinEntry] = useState('');
   const [pinUnlockError, setPinUnlockError] = useState('');
@@ -2547,6 +2560,26 @@ export function MoneyTrackerPreview() {
                   </span>
                 </button>
 
+                {user?.emailVerified &&
+                  user.email?.toLowerCase() === ADMIN_EMAIL && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setAdminOpen(true);
+                      }}
+                      className="mx-3 mt-2.5 flex items-center justify-between rounded-[12px] bg-gradient-to-r from-[#134e4a] via-[#0f766e] to-[#0284c7] px-3.5 py-2.5 text-left text-white shadow transition-all active:scale-[0.98]"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Shield className="h-4 w-4" />
+                        <span className="text-[13px] font-bold">Admin Panel</span>
+                      </span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wide opacity-85">
+                        Owner
+                      </span>
+                    </button>
+                  )}
+
                 <div className={`flex-1 px-4 py-6 text-center text-[13px] ${mutedCls}`}>
                   More sections coming soon.
                 </div>
@@ -3640,6 +3673,32 @@ export function MoneyTrackerPreview() {
               </div>
             </div>
           )}
+
+          {/* Startup Launch Animation */}
+          {splashStage !== 'done' && (
+            <div
+              aria-hidden={splashStage === 'leaving'}
+              className={`pointer-events-none absolute inset-0 z-[70] flex flex-col items-center justify-center bg-gradient-to-br from-[#0f2922] via-[#0d7363] to-[#0284c7] text-white transition-all duration-400 ease-out ${
+                splashStage === 'leaving' ? 'scale-105 opacity-0' : 'scale-100 opacity-100'
+              }`}
+            >
+              <div className="relative flex items-center justify-center">
+                <span className="mt-splash-ring absolute h-20 w-20 rounded-[26px] border-2 border-emerald-200/70" />
+                <div className="mt-splash-logo relative flex h-20 w-20 items-center justify-center rounded-[26px] bg-white/18 shadow-[0_18px_40px_rgba(0,0,0,0.28)] ring-1 ring-white/35 backdrop-blur-md">
+                  <span className="text-[40px] font-bold leading-none text-white">৳</span>
+                </div>
+              </div>
+              <div className="mt-splash-text mt-5 text-center">
+                <div className="text-[23px] font-bold tracking-tight text-white">Money Tracker</div>
+                <div className="mt-1 text-[11px] font-medium tracking-[0.16em] text-emerald-100/85 uppercase">
+                  Smart Personal Finance
+                </div>
+              </div>
+              <div className="mt-6 h-1 w-28 overflow-hidden rounded-full bg-white/20">
+                <div className="mt-splash-bar h-full w-full rounded-full bg-gradient-to-r from-emerald-200 via-white to-sky-200" />
+              </div>
+            </div>
+          )}
         </div>
 
         <div className={`flex justify-center pb-2 pt-1 ${darkMode ? 'bg-[#0b1310]' : 'bg-white'}`}>
@@ -3649,6 +3708,12 @@ export function MoneyTrackerPreview() {
           />
         </div>
       </div>
+      <AdminPanelModal
+        open={adminOpen}
+        darkMode={darkMode}
+        onClose={() => setAdminOpen(false)}
+        onNotice={(msg) => setNotice(msg)}
+      />
     </div>
   );
 }

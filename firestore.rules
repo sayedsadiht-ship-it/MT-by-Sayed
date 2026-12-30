@@ -31,6 +31,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Verified app owner/admin account (enforced server-side via Firebase Auth token)
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'sayedsadi.ht@gmail.com';
+    }
+
     function isBoundedString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -108,7 +113,6 @@ service cloud.firestore {
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
-        && data.ownerId == request.auth.uid
         && isBoundedString(data.name, 0, 80)
         && isBoundedString(data.contact, 0, 120)
         && isValidNumberRange(data.balance, 0, 1000000000000)
@@ -142,7 +146,6 @@ service cloud.firestore {
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
-        && data.ownerId == request.auth.uid
         && (data.mode == 'add' || data.mode == 'expense')
         && isValidNumberRange(data.amount, 0.01, 1000000000)
         && isBoundedString(data.category, 0, 60)
@@ -152,36 +155,46 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Private User Account document (contains PII contact & totals)
+    // Private User Account document (owner-only, plus verified app admin)
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
 
       allow create: if isVerified()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserAccount(incoming(), userId)
+        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if isVerified()
         && isValidId(userId)
-        && isOwner(userId)
+        && (isOwner(userId) || isAdmin())
         && isValidUserAccount(incoming(), userId)
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
-          || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'name', 'contact', 'updatedAt'])
+          (isOwner(userId) && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'name', 'contact', 'updatedAt'])
+          ))
+          || (isAdmin() && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'balance', 'income', 'spent', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
+          ))
         );
 
       allow delete: if false;
@@ -191,16 +204,15 @@ service cloud.firestore {
         allow get: if isSignedIn()
           && isValidId(userId)
           && isValidId(transactionId)
-          && isOwner(userId);
+          && (isOwner(userId) || isAdmin());
 
         allow list: if isSignedIn()
-          && resource.data.ownerId == request.auth.uid
-          && isOwner(userId);
+          && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin());
 
         allow create: if isVerified()
           && isValidId(userId)
           && isValidId(transactionId)
-          && isOwner(userId)
+          && (isOwner(userId) || isAdmin())
           && isValidTransaction(incoming(), userId)
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/users/$(userId));
