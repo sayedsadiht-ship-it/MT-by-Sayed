@@ -1,0 +1,204 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private user account state, profile metadata, balance totals, and salted PIN lock verifier.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "User display name.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "contact": {
+          "type": "string",
+          "description": "Optional phone number or email label (private to owner).",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "balance": {
+          "type": "number",
+          "description": "Current available balance in Bangladeshi Taka."
+        },
+        "income": {
+          "type": "number",
+          "description": "Cumulative added amount in Bangladeshi Taka."
+        },
+        "spent": {
+          "type": "number",
+          "description": "Cumulative spent amount in Bangladeshi Taka."
+        },
+        "pinEnabled": {
+          "type": "boolean",
+          "description": "Whether the 4-6 digit app unlock PIN is enabled."
+        },
+        "pinHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of pinSalt:pin when enabled, empty when disabled.",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-f0-9]*$"
+        },
+        "pinSalt": {
+          "type": "string",
+          "description": "Random hex salt for PIN hashing when enabled, empty when disabled.",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]*$"
+        },
+        "pinLength": {
+          "type": "integer",
+          "description": "Length of the active PIN (0 when disabled, 4-6 when enabled)."
+        },
+        "pinQuestion": {
+          "type": "string",
+          "description": "Custom user-defined security question for PIN reset.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "pinAnswerHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of pinAnswerSalt:normalizedAnswer.",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-f0-9]*$"
+        },
+        "pinAnswerSalt": {
+          "type": "string",
+          "description": "Random hex salt for security answer hashing.",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]*$"
+        },
+        "activeDeviceId": {
+          "type": "string",
+          "description": "Persistent device ID holding the active single-device session (empty when signed out).",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "activeDeviceLabel": {
+          "type": "string",
+          "description": "Short display label for the currently active device.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "activeSessionAt": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the active device claimed the session."
+        },
+        "syncVersion": {
+          "type": "integer",
+          "description": "Monotonically incremented counter used for optimistic offline conflict detection (first-entry-wins)."
+        },
+        "lastTxDeviceId": {
+          "type": "string",
+          "description": "Device ID that committed the most recent transaction update.",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "lastTxClientMs": {
+          "type": "integer",
+          "description": "Client epoch milliseconds when the most recent accepted transaction was created."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set once on account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on every update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "contact",
+        "balance",
+        "income",
+        "spent",
+        "pinEnabled",
+        "pinHash",
+        "pinSalt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Append-only income or expense ledger entry scoped to a single owner account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the parent user document.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "description": "Transaction direction: add (income) or expense.",
+          "enum": ["add", "expense"]
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive transaction amount in Bangladeshi Taka."
+        },
+        "category": {
+          "type": "string",
+          "description": "Expense category name (empty string for add entries).",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional user note describing the transaction.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "dateLabel": {
+          "type": "string",
+          "description": "Formatted display date and time in Asia/Dhaka.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set once on creation."
+        }
+      },
+      "required": [
+        "ownerId",
+        "mode",
+        "amount",
+        "category",
+        "note",
+        "dateLabel",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account summary, profile metadata, and PIN verifier (owner-only read/write)."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Private append-only income and expense history subcollection for each user."
+    }
+  }
+}

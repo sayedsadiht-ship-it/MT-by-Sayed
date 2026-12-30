@@ -12,7 +12,8 @@ import java.nio.charset.StandardCharsets
 class StorageBridge(
     private val context: Context,
     private val onRequestExport: (String) -> Unit,
-    private val onRequestImport: () -> Unit
+    private val onRequestImport: () -> Unit,
+    private val onRequestPickPhoto: () -> Unit
 ) {
     private val fileLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -66,6 +67,11 @@ class StorageBridge(
     @JavascriptInterface
     fun importBackup() {
         onRequestImport()
+    }
+
+    @JavascriptInterface
+    fun pickProfilePhoto() {
+        onRequestPickPhoto()
     }
 
     @JavascriptInterface

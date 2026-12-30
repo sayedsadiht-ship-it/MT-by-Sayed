@@ -172,7 +172,7 @@ export default function App() {
                 </h1>
 
                 <p className="mt-5 max-w-xl text-[16px] leading-[1.65] text-[#46574f]">
-                  Every screen, category, menu, and backup rule from your HTML money tracker has been converted into a complete, offline-first Android Studio project with native file storage, edge-to-edge layout insets, and zero network permissions.
+                  Every screen, category, menu, and backup rule from your HTML money tracker has been converted into a complete Android Studio project with native file storage, optional cloud sync, and a 4–6 digit App PIN lock.
                 </p>
 
                 <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -211,7 +211,7 @@ export default function App() {
                 <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-[#dce5df] pt-6 text-[13px] text-[#52645a] tabular-nums">
                   <span>Package: com.mymoneytracker.app</span>
                   <span>·</span>
-                  <span>Permissions: None</span>
+                  <span>Permissions: Internet (Cloud Sync)</span>
                   <span>·</span>
                   <button
                     type="button"

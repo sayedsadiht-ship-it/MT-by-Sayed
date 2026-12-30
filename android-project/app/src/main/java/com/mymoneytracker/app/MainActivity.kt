@@ -1,8 +1,13 @@
 package com.mymoneytracker.app
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -21,6 +26,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 
 class MainActivity : AppCompatActivity() {
@@ -60,6 +66,56 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Could not read backup file.", Toast.LENGTH_LONG).show()
             }
         }
+
+    private val pickProfilePhotoLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            try {
+                val dataUrl = decodeSquarePhotoDataUrl(uri)
+                if (dataUrl != null) {
+                    val quoted = JSONObject.quote(dataUrl)
+                    webView.evaluateJavascript("window.onProfilePhotoSelected($quoted);", null)
+                } else {
+                    Toast.makeText(this, "Could not load selected image.", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Could not load selected image.", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+    private fun decodeSquarePhotoDataUrl(uri: Uri): String? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while (boundsOpts.outWidth / sampleSize > 1024 || boundsOpts.outHeight / sampleSize > 1024) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        val side = minOf(decoded.width, decoded.height)
+        val x = (decoded.width - side) / 2
+        val y = (decoded.height - side) / 2
+        val cropped = Bitmap.createBitmap(decoded, x, y, side, side)
+        val scaled = Bitmap.createScaledBitmap(cropped, 256, 256, true)
+
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+
+        if (cropped !== decoded) cropped.recycle()
+        if (scaled !== cropped) scaled.recycle()
+        decoded.recycle()
+
+        val encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        return "data:image/jpeg;base64,$encoded"
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,6 +193,11 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                 }
+            },
+            onRequestPickPhoto = {
+                runOnUiThread {
+                    pickProfilePhotoLauncher.launch(arrayOf("image/*"))
+                }
             }
         )
         webView.addJavascriptInterface(bridge, "AndroidBridge")
@@ -147,6 +208,12 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val url = request?.url?.toString().orEmpty()
+                if (url.startsWith("tel:")) {
+                    try {
+                        startActivity(Intent(Intent.ACTION_DIAL, Uri.parse(url)))
+                    } catch (_: Exception) {}
+                    return true
+                }
                 return !url.startsWith("file:///android_asset/")
             }
         }

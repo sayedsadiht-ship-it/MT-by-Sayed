@@ -1,0 +1,213 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNumberRange(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidPinConfig(data) {
+      return data.pinEnabled is bool
+        && data.pinHash is string
+        && data.pinHash.size() <= 128
+        && data.pinHash.matches('^[a-f0-9]*$')
+        && data.pinSalt is string
+        && data.pinSalt.size() <= 64
+        && data.pinSalt.matches('^[a-f0-9]*$')
+        && (
+          (data.pinEnabled == false && data.pinHash.size() == 0 && data.pinSalt.size() == 0)
+          || (data.pinEnabled == true && data.pinHash.size() == 64 && data.pinSalt.size() >= 16)
+        );
+    }
+
+    function isValidOptionalPinMeta(data) {
+      return (!('pinLength' in data) || (data.pinLength is int && (data.pinLength == 0 || (data.pinLength >= 4 && data.pinLength <= 6))))
+        && (!('pinQuestion' in data) || isBoundedString(data.pinQuestion, 0, 160))
+        && (!('pinAnswerHash' in data) || (data.pinAnswerHash is string && data.pinAnswerHash.size() <= 128 && data.pinAnswerHash.matches('^[a-f0-9]*$') && (data.pinAnswerHash.size() == 0 || data.pinAnswerHash.size() == 64)))
+        && (!('pinAnswerSalt' in data) || (data.pinAnswerSalt is string && data.pinAnswerSalt.size() <= 64 && data.pinAnswerSalt.matches('^[a-f0-9]*$') && (data.pinAnswerSalt.size() == 0 || data.pinAnswerSalt.size() >= 16)));
+    }
+
+    function isValidOptionalSessionAndSync(data) {
+      return (!('activeDeviceId' in data) || (data.activeDeviceId is string && data.activeDeviceId.size() <= 128 && data.activeDeviceId.matches('^[a-zA-Z0-9_\\-]*$')))
+        && (!('activeDeviceLabel' in data) || isBoundedString(data.activeDeviceLabel, 0, 80))
+        && (!('activeSessionAt' in data) || (data.activeSessionAt is int && data.activeSessionAt >= 0 && data.activeSessionAt <= 9999999999999))
+        && (!('syncVersion' in data) || (data.syncVersion is int && data.syncVersion >= 0 && data.syncVersion <= 1000000000))
+        && (!('lastTxDeviceId' in data) || (data.lastTxDeviceId is string && data.lastTxDeviceId.size() <= 128 && data.lastTxDeviceId.matches('^[a-zA-Z0-9_\\-]*$')))
+        && (!('lastTxClientMs' in data) || (data.lastTxClientMs is int && data.lastTxClientMs >= 0 && data.lastTxClientMs <= 9999999999999));
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'contact',
+          'balance',
+          'income',
+          'spent',
+          'pinEnabled',
+          'pinHash',
+          'pinSalt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'contact',
+          'balance',
+          'income',
+          'spent',
+          'pinEnabled',
+          'pinHash',
+          'pinSalt',
+          'pinLength',
+          'pinQuestion',
+          'pinAnswerHash',
+          'pinAnswerSalt',
+          'activeDeviceId',
+          'activeDeviceLabel',
+          'activeSessionAt',
+          'syncVersion',
+          'lastTxDeviceId',
+          'lastTxClientMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isBoundedString(data.name, 0, 80)
+        && isBoundedString(data.contact, 0, 120)
+        && isValidNumberRange(data.balance, 0, 1000000000000)
+        && isValidNumberRange(data.income, 0, 1000000000000)
+        && isValidNumberRange(data.spent, 0, 1000000000000)
+        && isValidPinConfig(data)
+        && isValidOptionalPinMeta(data)
+        && isValidOptionalSessionAndSync(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'mode',
+          'amount',
+          'category',
+          'note',
+          'dateLabel',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'mode',
+          'amount',
+          'category',
+          'note',
+          'dateLabel',
+          'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (data.mode == 'add' || data.mode == 'expense')
+        && isValidNumberRange(data.amount, 0.01, 1000000000)
+        && isBoundedString(data.category, 0, 60)
+        && (data.mode == 'add' || data.category.size() >= 1)
+        && isBoundedString(data.note, 0, 500)
+        && isBoundedString(data.dateLabel, 1, 60)
+        && data.createdAt is timestamp;
+    }
+
+    // Private User Account document (contains PII contact & totals)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'name', 'contact', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // Append-only Transaction History subcollection (Master Gate)
+      match /transactions/{transactionId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId);
+
+        allow list: if isSignedIn()
+          && resource.data.ownerId == request.auth.uid
+          && isOwner(userId);
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId)
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}
