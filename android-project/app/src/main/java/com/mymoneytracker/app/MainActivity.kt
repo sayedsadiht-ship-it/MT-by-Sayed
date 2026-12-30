@@ -3,8 +3,12 @@ package com.mymoneytracker.app
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
 import android.util.Base64
@@ -33,6 +37,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var pendingBackupJson: String? = null
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var lastNetKey: String = ""
 
     private val exportBackupLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -158,12 +165,70 @@ class MainActivity : AppCompatActivity() {
 
         configureWebView()
         setupBackNavigation()
+        registerNetworkMonitor()
 
         if (savedInstanceState == null) {
             webView.loadUrl("file:///android_asset/index.html")
         } else {
             webView.restoreState(savedInstanceState)
         }
+    }
+
+    private fun readCurrentNetwork(): Pair<Boolean, String> {
+        return try {
+            val cm = connectivityManager ?: (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+            val network = cm.activeNetwork
+            val caps = if (network != null) cm.getNetworkCapabilities(network) else null
+            val online = caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val type = when {
+                !online -> "none"
+                caps!!.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "wifi"
+                else -> "other"
+            }
+            Pair(online, type)
+        } catch (_: Exception) {
+            Pair(false, "none")
+        }
+    }
+
+    private fun pushNetworkStatus(force: Boolean = false) {
+        val (online, type) = readCurrentNetwork()
+        val key = "$online:$type"
+        if (!force && key == lastNetKey) return
+        lastNetKey = key
+        val quotedType = JSONObject.quote(type)
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                webView.evaluateJavascript(
+                    "window.onNetworkChanged && window.onNetworkChanged($online, $quotedType);",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun registerNetworkMonitor() {
+        try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            connectivityManager = cm
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    pushNetworkStatus()
+                }
+                override fun onLost(network: Network) {
+                    pushNetworkStatus()
+                }
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    pushNetworkStatus()
+                }
+            }
+            networkCallback = callback
+            cm.registerDefaultNetworkCallback(callback)
+        } catch (_: Exception) {}
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -203,6 +268,11 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(bridge, "AndroidBridge")
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                pushNetworkStatus(force = true)
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 request: WebResourceRequest?
@@ -272,6 +342,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try {
+            networkCallback?.let { connectivityManager?.unregisterNetworkCallback(it) }
+        } catch (_: Exception) {}
+        networkCallback = null
+        connectivityManager = null
         webView.removeJavascriptInterface("AndroidBridge")
         webView.destroy()
         super.onDestroy()

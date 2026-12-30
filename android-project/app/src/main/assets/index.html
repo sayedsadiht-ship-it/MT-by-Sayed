@@ -393,14 +393,16 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
         <span id="cloudStatusBadge" class="sync-pill">Offline</span>
       </div>
       <div id="cloudSignedOutBox">
-        <p class="hint" style="margin:0 0 8px">Sign in with Email to sync balance, history &amp; PIN lock across phones.</p>
+        <p class="hint" style="margin:0 0 8px">New user? Enter your email &amp; a 6+ character password, then tap <strong>Create Account</strong>. Already used Google on web? Tap <strong>Forgot / Set Password</strong>.</p>
         <input id="authEmail" type="email" placeholder="Email address" autocomplete="email">
         <input id="authPassword" type="password" placeholder="Password (min 6 chars)" style="margin-top:8px" autocomplete="current-password">
         <div class="error" id="authError"></div>
+        <div id="authInfo" class="hint" style="color:#059669;margin-top:6px;font-weight:600;display:none"></div>
         <div class="btn-row">
           <button id="authSignInBtn" type="button" class="btn-sm dark">Sign In</button>
           <button id="authSignUpBtn" type="button" class="btn-sm green">Create Account</button>
         </div>
+        <button id="authResetBtn" type="button" class="link-btn" style="width:100%;text-align:center;font-size:12px;margin-top:8px;text-decoration:underline;color:#0f4c3a">Forgot / Set Password?</button>
       </div>
       <div id="cloudSignedInBox" class="box hidden">
         <div id="cloudEmailLabel" style="font-size:13px;font-weight:700;color:#17221d;overflow:hidden;text-overflow:ellipsis"></div>
@@ -814,9 +816,36 @@ function applyPendingOverlay(base) {
   mergedHistory.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
   return { balance: clampBalance(balance), income: clampBalance(income), spent: clampBalance(spent), history: mergedHistory };
 }
+let nativeNetOnline = null;
+let nativeNetType = 'none';
+function refreshNativeNetwork() {
+  try {
+    if (hasBridge && typeof window.AndroidBridge.getNetworkStatus === 'function') {
+      const parsed = JSON.parse(window.AndroidBridge.getNetworkStatus());
+      nativeNetOnline = Boolean(parsed && parsed.online);
+      nativeNetType = (parsed && parsed.type) || 'none';
+      return;
+    }
+  } catch (e) {}
+  nativeNetOnline = null;
+}
+function getNetworkLabel() {
+  if (!isOnline()) return 'Offline';
+  const t = nativeNetType;
+  if (t === 'wifi') return 'Wi-Fi';
+  if (t === 'cellular') return 'Mobile Data';
+  try {
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && conn.type === 'wifi') return 'Wi-Fi';
+    if (conn && conn.type === 'cellular') return 'Mobile Data';
+  } catch (e) {}
+  return 'Online';
+}
 function isOnline() {
+  if (nativeNetOnline !== null) return nativeNetOnline;
   return typeof navigator === 'undefined' || navigator.onLine !== false;
 }
+refreshNativeNetwork();
 function setSessionBlockedState(blocked, label) {
   sessionBlocked = Boolean(blocked);
   sessionBlockedLabel = label || '';
@@ -991,7 +1020,7 @@ function renderCloudUI() {
   $('cloudSignedOutBox').classList.toggle('hidden', signedIn);
   $('cloudSignedInBox').classList.toggle('hidden', !signedIn);
   if (!signedIn) {
-    $('cloudStatusBadge').textContent = 'Offline';
+    $('cloudStatusBadge').textContent = online ? getNetworkLabel() : 'Offline';
   } else if (!online) {
     $('cloudStatusBadge').textContent = pendingOps.length ? ('Offline (' + pendingOps.length + ')') : 'Offline';
   } else if (!authSession.emailVerified) {
@@ -1001,15 +1030,17 @@ function renderCloudUI() {
   } else if (pendingOps.length) {
     $('cloudStatusBadge').textContent = 'Syncing ' + pendingOps.length;
   } else {
-    $('cloudStatusBadge').textContent = 'Synced';
+    $('cloudStatusBadge').textContent = 'Synced · ' + getNetworkLabel();
   }
   if (signedIn) {
     $('cloudEmailLabel').textContent = authSession.email || '';
     $('cloudVerifyBox').classList.toggle('hidden', Boolean(authSession.emailVerified));
-    if (!online && pendingOps.length) {
-      $('cloudSyncMsg').textContent = 'Offline — ' + pendingOps.length + ' waiting to auto-sync';
+    if (!online) {
+      $('cloudSyncMsg').textContent = pendingOps.length
+        ? ('Offline — ' + pendingOps.length + ' waiting (Wi-Fi/Data auto-sync)')
+        : 'Offline — auto-syncs on Wi-Fi / Mobile Data';
     } else if (pendingOps.length) {
-      $('cloudSyncMsg').textContent = pendingOps.length + ' waiting to sync';
+      $('cloudSyncMsg').textContent = pendingOps.length + ' waiting to sync (' + getNetworkLabel() + ')';
     }
   }
   $('firstWinsToggle').setAttribute('aria-checked', String(syncMeta.firstWinsMode));
@@ -1968,61 +1999,138 @@ $('saveProfile').onclick = async () => {
   notify('Profile saved.');
 };
 
+function formatAuthError(err) {
+  const raw = String((err && err.message) || err || '').trim();
+  const up = raw.toUpperCase();
+  if (up.includes('EMAIL_EXISTS')) return 'This email already has an account (maybe via Google). Tap "Forgot / Set Password?" below to set a password and sign in.';
+  if (up.includes('INVALID_LOGIN_CREDENTIALS') || up.includes('INVALID_PASSWORD') || up.includes('EMAIL_NOT_FOUND')) return 'Wrong email or password. If you signed in with Google on web, tap "Forgot / Set Password?" below.';
+  if (up.includes('INVALID_EMAIL')) return 'Please enter a valid email address (e.g. name@gmail.com).';
+  if (up.includes('WEAK_PASSWORD')) return 'Password must be at least 6 characters.';
+  if (up.includes('OPERATION_NOT_ALLOWED') || up.includes('ADMIN_ONLY_OPERATION')) return 'Email/Password sign-in is disabled in Firebase Console (Authentication → Sign-in method).';
+  if (up.includes('TOO_MANY_ATTEMPTS')) return 'Too many attempts. Please wait a few minutes and try again.';
+  if (up.includes('USER_DISABLED')) return 'This account has been disabled.';
+  if (up.includes('FAILED TO FETCH') || up.includes('NETWORKERROR')) return 'No internet connection or blocked network. Check Wi-Fi / mobile data and retry.';
+  return raw || 'Could not connect. Check your internet and try again.';
+}
+
+function showAuthInfo(msg) {
+  const el = $('authInfo');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.display = msg ? 'block' : 'none';
+}
+
 $('authSignInBtn').onclick = async () => {
   const email = $('authEmail').value.trim(), pass = $('authPassword').value;
   $('authError').textContent = '';
+  showAuthInfo('');
   if (!email || !pass) { $('authError').textContent = 'Enter email and password.'; return; }
+  const btn = $('authSignInBtn');
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Signing in...';
   try {
     await authRequest('signInWithPassword', email, pass);
     $('authPassword').value = '';
     renderCloudUI();
     await syncFromCloud();
-    notify('Signed in.');
+    notify(authSession && authSession.emailVerified ? 'Signed in & synced!' : 'Signed in. Please verify your email.');
   } catch (err) {
-    $('authError').textContent = String(err.message || 'Sign in failed.');
+    $('authError').textContent = formatAuthError(err);
+  } finally {
+    btn.disabled = false; btn.textContent = orig;
   }
 };
 
 $('authSignUpBtn').onclick = async () => {
   const email = $('authEmail').value.trim(), pass = $('authPassword').value;
   $('authError').textContent = '';
-  if (!email || pass.length < 6) { $('authError').textContent = 'Enter email and 6+ char password.'; return; }
+  showAuthInfo('');
+  if (!email || pass.length < 6) { $('authError').textContent = 'Enter a valid email and 6+ character password.'; return; }
+  const btn = $('authSignUpBtn');
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Creating...';
   try {
     await authRequest('signUp', email, pass);
     const token = await ensureIdToken();
-    await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=' + FIREBASE_API_KEY, {
+    const vRes = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=' + FIREBASE_API_KEY, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ requestType: 'VERIFY_EMAIL', idToken: token })
     });
     $('authPassword').value = '';
     renderCloudUI();
-    notify('Account created! Check email to verify.');
+    if (vRes.ok) {
+      $('cloudSyncMsg').textContent = 'Check your email (and Spam) for the verify link, then tap "I Verified".';
+      notify('Account created! Check email to verify.');
+    } else {
+      $('cloudError').textContent = 'Account created, but verification email failed to send. Tap "Send Verify Email".';
+    }
   } catch (err) {
-    $('authError').textContent = String(err.message || 'Could not create account.');
+    $('authError').textContent = formatAuthError(err);
+  } finally {
+    btn.disabled = false; btn.textContent = orig;
+  }
+};
+
+$('authResetBtn').onclick = async () => {
+  const email = $('authEmail').value.trim();
+  $('authError').textContent = '';
+  showAuthInfo('');
+  if (!email) { $('authError').textContent = 'Enter your email address first, then tap "Forgot / Set Password?".'; return; }
+  const btn = $('authResetBtn');
+  const orig = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Sending link...';
+  try {
+    const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=' + FIREBASE_API_KEY, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestType: 'PASSWORD_RESET', email })
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error((json && json.error && json.error.message) || 'Could not send reset email.');
+    showAuthInfo('Password link sent to ' + email + '. Open Gmail (check Spam), set your password, then tap Sign In.');
+  } catch (err) {
+    $('authError').textContent = formatAuthError(err);
+  } finally {
+    btn.disabled = false; btn.textContent = orig;
   }
 };
 
 $('sendVerifyBtn').onclick = async () => {
+  $('cloudError').textContent = '';
+  const btn = $('sendVerifyBtn');
+  btn.disabled = true;
   try {
     const token = await ensureIdToken();
-    await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=' + FIREBASE_API_KEY, {
+    const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=' + FIREBASE_API_KEY, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ requestType: 'VERIFY_EMAIL', idToken: token })
     });
-    notify('Verification email sent.');
-  } catch (e) { $('cloudError').textContent = 'Could not send email.'; }
+    const json = await res.json();
+    if (!res.ok) throw new Error((json && json.error && json.error.message) || 'Could not send email.');
+    notify('Verification email sent! Check inbox & Spam.');
+  } catch (e) {
+    $('cloudError').textContent = formatAuthError(e);
+  } finally {
+    btn.disabled = false;
+  }
 };
 
 $('checkVerifyBtn').onclick = async () => {
+  $('cloudError').textContent = '';
+  const btn = $('checkVerifyBtn');
+  btn.disabled = true;
   try {
     await lookupAccountStatus();
     if (authSession && authSession.emailVerified) {
       await syncFromCloud();
       notify('Email verified & synced!');
     } else {
-      $('cloudError').textContent = 'Not verified yet. Open the link in your email.';
+      $('cloudError').textContent = 'Not verified yet. Open the link in your email (check Spam) and tap again.';
     }
-  } catch (e) { $('cloudError').textContent = 'Could not check status.'; }
+  } catch (e) {
+    $('cloudError').textContent = formatAuthError(e);
+  } finally {
+    btn.disabled = false;
+  }
 };
 
 $('firstWinsToggle').onclick = () => {
@@ -2428,12 +2536,29 @@ $('darkModeToggle').onclick = () => {
   applyTheme(next);
 };
 
-window.addEventListener('online', () => {
+window.onNetworkChanged = function(online, type) {
+  const wasOnline = isOnline();
+  nativeNetOnline = Boolean(online);
+  nativeNetType = String(type || (online ? 'other' : 'none'));
+  if (!nativeNetOnline) {
+    setSessionBlockedState(false, '');
+    renderCloudUI();
+    return;
+  }
   renderCloudUI();
-  if (authSession) syncFromCloud();
+  if (!wasOnline || pendingOps.length > 0) {
+    if (authSession) syncFromCloud();
+  }
+};
+
+window.addEventListener('online', () => {
+  refreshNativeNetwork();
+  renderCloudUI();
+  if (isOnline() && authSession) syncFromCloud();
 });
 window.addEventListener('offline', () => {
-  setSessionBlockedState(false, '');
+  refreshNativeNetwork();
+  if (!isOnline()) setSessionBlockedState(false, '');
   renderCloudUI();
 });
 

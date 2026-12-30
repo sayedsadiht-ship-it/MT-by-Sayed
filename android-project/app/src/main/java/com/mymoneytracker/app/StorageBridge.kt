@@ -1,6 +1,8 @@
 package com.mymoneytracker.app
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
@@ -22,6 +24,28 @@ class StorageBridge(
 
     @JavascriptInterface
     fun isAndroidApp(): Boolean = true
+
+    @JavascriptInterface
+    fun getNetworkStatus(): String {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork
+            val caps = if (network != null) cm.getNetworkCapabilities(network) else null
+            val hasInternet = caps != null &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val type = when {
+                !hasInternet -> "none"
+                caps!!.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "wifi"
+                else -> "other"
+            }
+            JSONObject().put("online", hasInternet).put("type", type).toString()
+        } catch (e: Exception) {
+            JSONObject().put("online", false).put("type", "none").toString()
+        }
+    }
 
     @JavascriptInterface
     fun loadData(): String {

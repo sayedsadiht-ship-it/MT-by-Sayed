@@ -555,6 +555,16 @@ export function MoneyTrackerPreview() {
   const [online, setOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
+  const [netLabel, setNetLabel] = useState<string>(() => {
+    try {
+      const conn = (navigator as Navigator & { connection?: { type?: string } }).connection;
+      if (conn?.type === 'wifi') return 'Wi-Fi';
+      if (conn?.type === 'cellular') return 'Mobile Data';
+    } catch {
+      // Ignore unsupported connection API
+    }
+    return 'Online';
+  });
   const [pendingOps, setPendingOps] = useState<PendingOp[]>(() => readPendingOps());
   const [firstWinsMode, setFirstWinsMode] = useState<boolean>(() => readSyncMeta().firstWinsMode);
   const [sessionBlocked, setSessionBlocked] = useState<{ active: boolean; deviceLabel: string }>({
@@ -671,11 +681,22 @@ export function MoneyTrackerPreview() {
     };
   }, []);
 
-  // Track network online/offline status & auto-flush queued entries
+  // Track Wi-Fi / Mobile Data online/offline status & auto-flush queued entries
   useEffect(() => {
+    const readNetLabel = () => {
+      try {
+        const conn = (navigator as Navigator & { connection?: { type?: string } }).connection;
+        if (conn?.type === 'wifi') return 'Wi-Fi';
+        if (conn?.type === 'cellular') return 'Mobile Data';
+      } catch {
+        // Ignore unsupported connection API
+      }
+      return 'Online';
+    };
     const handleOnline = () => {
       setOnline(true);
       onlineRef.current = true;
+      setNetLabel(readNetLabel());
       if (userRef.current && pendingOpsRef.current.length > 0 && !sessionBlockedRef.current) {
         void flushPendingQueue();
       }
@@ -685,11 +706,27 @@ export function MoneyTrackerPreview() {
       onlineRef.current = false;
       setSyncState('offline');
     };
+    const conn = (
+      navigator as Navigator & {
+        connection?: EventTarget & { type?: string };
+      }
+    ).connection;
+    const handleConnChange = () => {
+      const nowOnline = navigator.onLine !== false;
+      setOnline(nowOnline);
+      onlineRef.current = nowOnline;
+      setNetLabel(readNetLabel());
+      if (nowOnline && userRef.current && pendingOpsRef.current.length > 0 && !sessionBlockedRef.current) {
+        void flushPendingQueue();
+      }
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    conn?.addEventListener?.('change', handleConnChange);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      conn?.removeEventListener?.('change', handleConnChange);
     };
   }, []);
 
@@ -2741,12 +2778,12 @@ export function MoneyTrackerPreview() {
                       <div className={`mt-0.5 text-[11px] ${mutedCls}`}>
                         {!online
                           ? pendingOps.length > 0
-                            ? `Offline — ${pendingOps.length} waiting to auto-sync`
-                            : 'Offline — changes auto-sync when online'
+                            ? `Offline — ${pendingOps.length} waiting (Wi-Fi/Data auto-sync)`
+                            : 'Offline — auto-syncs on Wi-Fi / Mobile Data'
                           : syncState === 'synced'
                             ? pendingOps.length > 0
-                              ? `${pendingOps.length} waiting to sync`
-                              : 'Synced live to cloud'
+                              ? `${pendingOps.length} waiting to sync (${netLabel})`
+                              : `Synced live (${netLabel})`
                             : syncState === 'syncing'
                               ? 'Syncing with cloud...'
                               : 'Sync needs attention'}
