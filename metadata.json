@@ -1,0 +1,6 @@
+{
+  "name": "My Money Tracker — Android APK Project",
+  "description": "Offline-first Android APK project converter and interactive preview for My Money Tracker, complete with Kotlin native storage, backup export/restore, and Gradle build instructions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

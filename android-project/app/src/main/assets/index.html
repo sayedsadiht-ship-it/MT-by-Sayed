@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#173f35">
+<meta name="description" content="Personal money tracker with income and expense history.">
+<title>My Money Tracker</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#17221d;background:#f4f7f5;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box}
+body{margin:0;padding:16px 14px 96px;max-width:560px;margin-inline:auto;overscroll-behavior-y:contain}
+h1{font-size:21px;margin:4px 0 14px;color:#17221d;font-weight:700}
+h2{color:#17221d;margin:18px 0 10px}
+.card{background:#173f35;color:white;border-radius:18px;padding:18px;margin-bottom:16px}
+.balance-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.muted{color:#c7e1d5;font-size:13px}
+.balance{font-size:30px;font-weight:700;margin:5px 0 15px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.edit{border:0;background:white;color:#173f35;border-radius:10px;min-width:40px;height:40px;font-size:18px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.edit:active{opacity:.85;transform:scale(.97)}
+.icon-btn{border:1px solid #dce5df;background:white;color:#173f35;border-radius:10px;min-width:40px;height:40px;font-size:17px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.icon-btn:active{background:#edf2ee}
+.stats{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #55766a;padding-top:12px;font-size:14px;font-variant-numeric:tabular-nums}
+.panel{background:white;border:1px solid #e0e8e3;border-radius:16px;padding:15px;margin:12px 0}
+label{display:block;font-size:13px;font-weight:600;margin:11px 0 6px;color:#17221d}
+label:first-of-type{margin-top:2px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid #cbd8d0;border-radius:10px;background:white;color:#17221d;min-height:46px}
+input:focus,select:focus,textarea:focus{outline:2px solid #198754;outline-offset:1px;border-color:#198754}
+textarea{min-height:76px;resize:vertical}
+button.primary{width:100%;border:0;border-radius:11px;padding:13px;font:inherit;font-weight:700;color:white;background:#198754;margin-top:12px;min-height:48px;cursor:pointer}
+button.primary:active{opacity:.9;transform:scale(.99)}
+button.danger{background:#c53b42}
+.tabs{display:flex;gap:5px;background:#edf2ee;border-radius:11px;padding:4px;margin:10px 0}
+.tabs button{flex:1;border:0;background:transparent;padding:10px 6px;border-radius:8px;font:inherit;font-size:14px;font-weight:600;color:#52645a;min-height:42px;cursor:pointer}
+.tabs button.active{background:white;color:#173f35;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.tx{padding:13px 2px;border-bottom:1px solid #e7ece8}
+.tx:last-child{border-bottom:0;padding-bottom:4px}
+.txhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-weight:600;font-variant-numeric:tabular-nums}
+.plus{color:#16834b;white-space:nowrap}
+.minus{color:#c53b42;white-space:nowrap}
+.date{font-size:12px;color:#718078;margin-top:7px}
+.note{font-size:14px;color:#59675f;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.nav{position:fixed;bottom:0;left:0;right:0;background:white;border-top:1px solid #dce5df;display:flex;justify-content:center;gap:16px;padding:6px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom));z-index:5}
+.nav button{border:0;background:transparent;color:#68776e;font:inherit;font-size:13px;padding:8px 24px;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;cursor:pointer}
+.nav button.active{color:#16834b;font-weight:700}
+.icon{font-size:18px;line-height:1}
+.hidden{display:none!important}
+.empty{text-align:center;color:#7a8980;padding:35px 8px;font-size:14px}
+.error{color:#bd2933;font-size:13px;margin-top:8px;min-height:16px}
+.hint{font-size:12px;color:#68776e;line-height:1.5}
+.topbar-actions{display:flex;gap:8px;align-items:center}
+</style>
+</head>
+<body>
+<h1>My Money Tracker</h1>
+<div id="appArea">
+  <div class="balance-row" style="margin-bottom:12px">
+    <span id="signedInAs" class="hint">Offline Mode on this device</span>
+    <div class="topbar-actions">
+      <button id="restoreBtn" class="icon-btn" title="Restore backup" aria-label="Restore backup">↥</button>
+      <button id="logoutBtn" class="icon-btn" title="Download backup" aria-label="Download backup">↓</button>
+      <input id="restoreFile" type="file" accept="application/json,.json" class="hidden">
+    </div>
+  </div>
+</div>
+
+<section id="home">
+  <div class="card">
+    <div class="balance-row">
+      <div>
+        <div class="muted">Total Available Balance</div>
+        <div class="balance" id="balance">৳0</div>
+      </div>
+      <button class="edit" id="openAdd" aria-label="Add money" title="Add money">✎</button>
+    </div>
+    <div class="stats">
+      <div><div class="muted">Total Added</div><b id="income">৳0</b></div>
+      <div style="text-align:right"><div class="muted">Total Spent</div><b id="spent">৳0</b></div>
+    </div>
+  </div>
+
+  <section class="panel hidden" id="addPanel">
+    <div class="balance-row" style="margin-bottom:6px">
+      <b>Add Money</b>
+      <button class="icon-btn" id="closeAdd" aria-label="Close" title="Close">×</button>
+    </div>
+    <label for="addAmount">Amount (৳)</label>
+    <input id="addAmount" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Enter amount">
+    <label for="addNote">Note (Optional)</label>
+    <input id="addNote" placeholder="Enter a note (optional)">
+    <div class="error" id="addError"></div>
+    <button class="primary" id="saveAdd">Save Money</button>
+  </section>
+
+  <h2 style="font-size:18px">Expense Entry</h2>
+  <section class="panel">
+    <label for="expenseAmount">Amount (৳)</label>
+    <input id="expenseAmount" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Enter expense amount">
+    <label for="category">Expense Category</label>
+    <select id="category">
+      <option>Fuel</option>
+      <option>House Rent</option>
+      <option>Electricity Bill</option>
+      <option>Groceries</option>
+      <option>Mini Spends</option>
+    </select>
+    <label for="expenseNote">Expense Note</label>
+    <textarea id="expenseNote" placeholder="Describe the expense"></textarea>
+    <div class="error" id="expenseError"></div>
+    <button class="primary danger" id="saveExpense">− Add Expense</button>
+  </section>
+</section>
+
+<section id="historyPage" class="hidden">
+  <h2 style="font-size:21px;margin-top:4px">Transaction History</h2>
+  <div class="tabs" role="tablist">
+    <button class="active" data-filter="All" role="tab">All</button>
+    <button data-filter="Added" role="tab">Added</button>
+    <button data-filter="Expense" role="tab">Expense</button>
+  </div>
+  <div class="panel" id="transactions"><div class="empty">No transactions yet.</div></div>
+</section>
+
+<nav class="nav" id="mainNav">
+  <button id="homeNav" class="active"><span class="icon">▣</span><span>Home</span></button>
+  <button id="historyNav"><span class="icon">◷</span><span>Transaction History</span></button>
+</nav>
+
+<script>
+const $ = id => document.getElementById(id);
+const STORAGE_KEY = 'moneyTrackerData_offline_local';
+const hasBridge = typeof window.AndroidBridge !== 'undefined' && window.AndroidBridge !== null;
+
+let data = { balance: 0, income: 0, spent: 0, history: [] };
+let filter = 'All';
+let currentPage = 'home';
+
+const round2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const money = n => '৳' + Number(n || 0).toLocaleString('en-BD', { maximumFractionDigits: 2 });
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
+}
+
+function timestamp() {
+  try {
+    return new Date().toLocaleString('en-GB', {
+      timeZone: 'Asia/Dhaka',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    });
+  } catch (e) {
+    return new Date().toLocaleString('en-GB');
+  }
+}
+
+function isValidStore(v) {
+  return v && Array.isArray(v.history) && Number.isFinite(Number(v.balance));
+}
+
+function readLocal() {
+  try {
+    if (hasBridge && typeof window.AndroidBridge.loadData === 'function') {
+      const raw = window.AndroidBridge.loadData();
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (isValidStore(parsed)) {
+          data = {
+            balance: round2(parsed.balance),
+            income: round2(parsed.income || 0),
+            spent: round2(parsed.spent || 0),
+            history: parsed.history
+          };
+          return;
+        }
+      }
+    }
+    const localRaw = localStorage.getItem(STORAGE_KEY);
+    if (localRaw) {
+      const parsed = JSON.parse(localRaw);
+      if (isValidStore(parsed)) {
+        data = {
+          balance: round2(parsed.balance),
+          income: round2(parsed.income || 0),
+          spent: round2(parsed.spent || 0),
+          history: parsed.history
+        };
+      }
+    }
+  } catch (e) {
+    console.warn('Could not read saved data', e);
+  }
+}
+
+function notify(msg) {
+  if (hasBridge && typeof window.AndroidBridge.showToast === 'function') {
+    window.AndroidBridge.showToast(msg);
+  } else {
+    alert(msg);
+  }
+}
+
+function persist() {
+  const payload = JSON.stringify(data);
+  try {
+    localStorage.setItem(STORAGE_KEY, payload);
+  } catch (e) {}
+
+  if (hasBridge && typeof window.AndroidBridge.saveData === 'function') {
+    try {
+      const ok = window.AndroidBridge.saveData(payload);
+      if (!ok) {
+        notify('Could not save data. Create a backup or free up device storage.');
+      }
+    } catch (e) {
+      notify('Could not save data. Create a backup or free up device storage.');
+    }
+  }
+  render();
+}
+
+function render() {
+  $('balance').textContent = money(data.balance);
+  $('income').textContent = money(data.income);
+  $('spent').textContent = money(data.spent);
+  const list = data.history.filter(x =>
+    filter === 'All' || (filter === 'Added' ? x.mode === 'add' : x.mode === 'expense')
+  );
+  $('transactions').innerHTML = list.length
+    ? list.map(x =>
+        '<article class="tx">' +
+          '<div class="txhead">' +
+            '<span>' + esc(x.mode === 'add' ? 'Money Added' : x.category) + '</span>' +
+            '<span class="' + (x.mode === 'add' ? 'plus' : 'minus') + '">' +
+              (x.mode === 'add' ? '+' : '−') + ' ' + money(x.amount) +
+            '</span>' +
+          '</div>' +
+          (x.note ? '<div class="note">' + esc(x.note) + '</div>' : '') +
+          '<div class="date">◷ ' + esc(x.date) + '</div>' +
+        '</article>'
+      ).join('')
+    : '<div class="empty">No transactions yet.</div>';
+}
+
+function page(which) {
+  currentPage = which;
+  $('home').classList.toggle('hidden', which !== 'home');
+  $('historyPage').classList.toggle('hidden', which !== 'history');
+  $('homeNav').classList.toggle('active', which === 'home');
+  $('historyNav').classList.toggle('active', which === 'history');
+  window.scrollTo(0, 0);
+}
+
+function setFilterButtons() {
+  document.querySelectorAll('[data-filter]').forEach(b => {
+    b.classList.toggle('active', b.dataset.filter === filter);
+  });
+  render();
+}
+
+function buildBackupJson() {
+  return JSON.stringify({ app: 'My Money Tracker', version: 1, data }, null, 2);
+}
+
+function downloadBackup() {
+  const json = buildBackupJson();
+  if (hasBridge && typeof window.AndroidBridge.exportBackup === 'function') {
+    window.AndroidBridge.exportBackup(json);
+    return;
+  }
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'My_Money_Tracker_Backup.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function restoreFromJsonText(text) {
+  try {
+    const parsed = JSON.parse(text);
+    const restored = parsed && parsed.data ? parsed.data : parsed;
+    if (!isValidStore(restored)) {
+      throw new Error('Invalid backup file');
+    }
+    if (!confirm('Replace current data with the backup data?')) return;
+    data = {
+      balance: round2(restored.balance || 0),
+      income: round2(restored.income || 0),
+      spent: round2(restored.spent || 0),
+      history: restored.history
+    };
+    persist();
+    notify('Backup restored successfully.');
+  } catch (err) {
+    alert('The backup file is invalid.');
+  }
+}
+
+window.onBackupImported = function(jsonText) {
+  if (!jsonText) return;
+  restoreFromJsonText(jsonText);
+};
+
+window.onAndroidBack = function() {
+  if (!$('addPanel').classList.contains('hidden')) {
+    $('addPanel').classList.add('hidden');
+    return true;
+  }
+  if (currentPage !== 'home') {
+    page('home');
+    return true;
+  }
+  return false;
+};
+
+$('logoutBtn').onclick = downloadBackup;
+
+$('restoreBtn').onclick = () => {
+  if (hasBridge && typeof window.AndroidBridge.importBackup === 'function') {
+    window.AndroidBridge.importBackup();
+    return;
+  }
+  $('restoreFile').click();
+};
+
+$('restoreFile').onchange = async e => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  restoreFromJsonText(text);
+  e.target.value = '';
+};
+
+$('openAdd').onclick = () => {
+  $('addPanel').classList.remove('hidden');
+  $('addError').textContent = '';
+  $('addAmount').focus();
+};
+
+$('closeAdd').onclick = () => $('addPanel').classList.add('hidden');
+
+$('saveAdd').onclick = () => {
+  const n = Number($('addAmount').value);
+  if (!Number.isFinite(n) || n <= 0) {
+    $('addError').textContent = 'Enter a valid amount.';
+    return;
+  }
+  const amount = round2(n);
+  data.balance = round2(data.balance + amount);
+  data.income = round2(data.income + amount);
+  data.history.unshift({
+    mode: 'add',
+    amount,
+    note: $('addNote').value.trim(),
+    date: timestamp()
+  });
+  $('addAmount').value = '';
+  $('addNote').value = '';
+  $('addError').textContent = '';
+  $('addPanel').classList.add('hidden');
+  filter = 'Added';
+  setFilterButtons();
+  persist();
+  notify('Money added.');
+};
+
+$('saveExpense').onclick = () => {
+  const n = Number($('expenseAmount').value);
+  if (!Number.isFinite(n) || n <= 0) {
+    $('expenseError').textContent = 'Enter a valid amount.';
+    return;
+  }
+  const amount = round2(n);
+  if (amount > data.balance) {
+    $('expenseError').textContent = 'Insufficient balance!';
+    return;
+  }
+  data.balance = round2(data.balance - amount);
+  data.spent = round2(data.spent + amount);
+  data.history.unshift({
+    mode: 'expense',
+    amount,
+    category: $('category').value,
+    note: $('expenseNote').value.trim(),
+    date: timestamp()
+  });
+  $('expenseAmount').value = '';
+  $('expenseNote').value = '';
+  $('expenseError').textContent = '';
+  filter = 'Expense';
+  setFilterButtons();
+  persist();
+  notify('Expense saved.');
+};
+
+document.querySelectorAll('[data-filter]').forEach(b => {
+  b.onclick = () => {
+    filter = b.dataset.filter;
+    setFilterButtons();
+  };
+});
+
+$('homeNav').onclick = () => page('home');
+$('historyNav').onclick = () => page('history');
+
+readLocal();
+render();
+</script>
+</body>
+</html>

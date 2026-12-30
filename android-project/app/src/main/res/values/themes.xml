@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MyMoneyTracker" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">@color/primary_pine</item>
+        <item name="colorPrimaryVariant">@color/primary_pine</item>
+        <item name="colorSecondary">@color/primary_emerald</item>
+        <item name="android:windowBackground">@color/canvas_sage</item>
+        <item name="android:statusBarColor">@color/primary_pine</item>
+        <item name="android:navigationBarColor">@color/white</item>
+    </style>
+</resources>
