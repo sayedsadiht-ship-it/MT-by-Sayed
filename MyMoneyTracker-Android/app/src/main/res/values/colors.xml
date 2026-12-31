@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary_pine">#0e2620</color>
+    <color name="primary_emerald">#198754</color>
+    <color name="expense_red">#c53b42</color>
+    <color name="canvas_sage">#0b1310</color>
+    <color name="nav_dark">#101a16</color>
+    <color name="white">#ffffff</color>
+</resources>
