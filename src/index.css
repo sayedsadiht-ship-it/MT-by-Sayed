@@ -60,7 +60,7 @@
 
 .mt-splash-bar {
   transform-origin: left center;
-  animation: mtSplashBar 0.98s cubic-bezier(0.4, 0, 0.2, 1) 0.15s forwards;
+  animation: mtSplashBar 0.62s cubic-bezier(0.4, 0, 0.2, 1) 0.08s forwards;
 }
 
 @keyframes mtModalIn {
@@ -71,6 +71,26 @@
 @keyframes mtBackdropIn {
   0% { opacity: 0; }
   100% { opacity: 1; }
+}
+
+@keyframes mtPageIn {
+  0% { opacity: 0; transform: translateY(8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes mtDrawerIn {
+  0% { opacity: 0.6; transform: translateX(100%); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes mtSheetIn {
+  0% { opacity: 0; transform: translateY(-10px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes mtCardIn {
+  0% { opacity: 0; transform: translateY(6px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes mtPinShake {
@@ -89,16 +109,38 @@
 }
 
 @keyframes mtNoticeIn {
-  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.96); }
-  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  0% { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .mt-modal-in {
-  animation: mtModalIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mtModalIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
 
 .mt-backdrop-in {
-  animation: mtBackdropIn 0.18s ease-out both;
+  animation: mtBackdropIn 0.16s ease-out both;
+  will-change: opacity;
+}
+
+.mt-page-in {
+  animation: mtPageIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.mt-drawer-in {
+  animation: mtDrawerIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.mt-sheet-in {
+  animation: mtSheetIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.mt-card-in {
+  animation: mtCardIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
 }
 
 .mt-pin-shake {
@@ -110,14 +152,32 @@
 }
 
 .mt-notice-in {
-  animation: mtNoticeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mtNoticeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.mt-tap {
+  touch-action: manipulation;
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
+}
+
+.mt-tap:active {
+  transform: scale(0.97);
+}
+
+button, [role="button"] {
+  touch-action: manipulation;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .mt-splash-logo, .mt-splash-ring, .mt-splash-text, .mt-splash-bar,
-  .mt-modal-in, .mt-backdrop-in, .mt-pin-shake, .mt-dot-pop, .mt-notice-in {
+  .mt-modal-in, .mt-backdrop-in, .mt-page-in, .mt-drawer-in, .mt-sheet-in, .mt-card-in,
+  .mt-pin-shake, .mt-dot-pop, .mt-notice-in {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
+  }
+  .mt-tap {
+    transition: none !important;
   }
 }

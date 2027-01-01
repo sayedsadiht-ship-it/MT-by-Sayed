@@ -17,8 +17,8 @@ class StorageBridge(
     private val onRequestImport: () -> Unit,
     private val onRequestPickPhoto: () -> Unit,
     private val onRequestGoogleSignIn: () -> Unit,
-    private val onRequestDriveAuth: () -> Unit,
-    private val onRequestDriveAuthSilent: () -> Unit,
+    private val onRequestDriveAuth: (String?) -> Unit,
+    private val onRequestDriveAuthSilent: (String?) -> Unit,
     private val onClearDriveToken: () -> Unit,
     private val onThemeChanged: (Boolean) -> Unit
 ) {
@@ -110,12 +110,22 @@ class StorageBridge(
 
     @JavascriptInterface
     fun requestDriveAuth() {
-        onRequestDriveAuth()
+        onRequestDriveAuth(null)
+    }
+
+    @JavascriptInterface
+    fun requestDriveAuthForEmail(email: String?) {
+        onRequestDriveAuth(email)
     }
 
     @JavascriptInterface
     fun requestDriveAuthSilent() {
-        onRequestDriveAuthSilent()
+        onRequestDriveAuthSilent(null)
+    }
+
+    @JavascriptInterface
+    fun requestDriveAuthSilentForEmail(email: String?) {
+        onRequestDriveAuthSilent(email)
     }
 
     @JavascriptInterface

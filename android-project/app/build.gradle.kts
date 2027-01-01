@@ -11,9 +11,12 @@ android {
         applicationId = "com.mymoneytracker.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.1.4"
+        versionCode = 17
+        versionName = "1.1.6"
         resourceConfigurations += listOf("en")
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
@@ -47,6 +50,11 @@ android {
             excludes += listOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "META-INF/*.version",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "DebugProbesKt.bin",
+                "**/*.kotlin_builtins",
                 "kotlin/**"
             )
         }

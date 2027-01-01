@@ -354,18 +354,32 @@ body.dark .custom-cat-chip .custom-cat-x{color:#f87171}
 .splash-title{font-size:25px;font-weight:700;letter-spacing:-.02em;color:white}
 .splash-sub{margin-top:4px;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:rgba(209,250,229,.88)}
 .splash-track{margin-top:24px;width:120px;height:4px;border-radius:999px;background:rgba(255,255,255,.22);overflow:hidden}
-.splash-bar{width:100%;height:100%;border-radius:999px;background:linear-gradient(90deg,#a7f3d0,#ffffff,#bae6fd);transform-origin:left center;transform:scaleX(0);animation:spBar .95s cubic-bezier(.4,0,.2,1) .15s forwards}
+.splash-bar{width:100%;height:100%;border-radius:999px;background:linear-gradient(90deg,#a7f3d0,#ffffff,#bae6fd);transform-origin:left center;transform:scaleX(0);animation:spBar .62s cubic-bezier(.4,0,.2,1) .08s forwards}
 @keyframes spPop{0%{opacity:0;transform:scale(.55) translateY(10px)}65%{opacity:1;transform:scale(1.07) translateY(0)}100%{opacity:1;transform:scale(1) translateY(0)}}
 @keyframes spRing{0%{opacity:.55;transform:scale(.85)}100%{opacity:0;transform:scale(1.65)}}
 @keyframes spUp{0%{opacity:0;transform:translateY(12px)}100%{opacity:1;transform:translateY(0)}}
 @keyframes spBar{0%{transform:scaleX(0)}100%{transform:scaleX(1)}}
 @keyframes modalIn{0%{opacity:0;transform:scale(.94) translateY(10px)}100%{opacity:1;transform:scale(1) translateY(0)}}
 @keyframes backdropIn{0%{opacity:0}100%{opacity:1}}
+@keyframes pageIn{0%{opacity:0;transform:translateY(8px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes drawerIn{0%{opacity:.6;transform:translateX(100%)}100%{opacity:1;transform:translateX(0)}}
+@keyframes sheetIn{0%{opacity:0;transform:translateY(-10px) scale(.985)}100%{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes cardPop{0%{opacity:0;transform:translateY(6px) scale(.985)}100%{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes dotPop{0%{transform:scale(.65)}60%{transform:scale(1.24)}100%{transform:scale(1.08)}}
-.modal-wrap:not(.hidden){animation:backdropIn .18s ease-out both}
-.modal-wrap:not(.hidden) .modal-card,.modal-wrap:not(.hidden) .pin-popup-card,.modal-wrap:not(.hidden) .calc-card{animation:modalIn .22s cubic-bezier(.22,1,.36,1) both}
+@keyframes noticeIn{0%{opacity:0;transform:translateY(-6px) scale(.98)}100%{opacity:1;transform:translateY(0) scale(1)}}
+button{touch-action:manipulation;transition:transform .12s cubic-bezier(.22,1,.36,1),opacity .12s ease}
+button:active{transform:scale(.97)}
+html,body,.modal-card,.drawer,.calc-card{-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#home:not(.hidden),#history:not(.hidden){animation:pageIn .22s cubic-bezier(.22,1,.36,1) both;will-change:transform,opacity}
+#home:not(.hidden) .card{animation:cardPop .24s cubic-bezier(.22,1,.36,1) both;will-change:transform,opacity}
+#addPanel:not(.hidden){animation:sheetIn .2s cubic-bezier(.22,1,.36,1) both;will-change:transform,opacity}
+.overlay:not(.hidden){animation:backdropIn .16s ease-out both;will-change:opacity}
+.overlay:not(.hidden) .drawer{animation:drawerIn .22s cubic-bezier(.22,1,.36,1) both;will-change:transform,opacity}
+.modal-wrap:not(.hidden),.mini-pin-overlay:not(.hidden){animation:backdropIn .16s ease-out both;will-change:opacity}
+.modal-wrap:not(.hidden) .modal-card,.modal-wrap:not(.hidden) .pin-popup-card,.modal-wrap:not(.hidden) .calc-card,.mini-pin-overlay:not(.hidden) .pin-popup-card,.mini-pin-overlay:not(.hidden) .modal-card{animation:modalIn .2s cubic-bezier(.22,1,.36,1) both;will-change:transform,opacity}
+.msg:not(:empty){animation:noticeIn .18s cubic-bezier(.22,1,.36,1) both;will-change:transform,opacity}
 .pin-dot.filled,.pin-popup-dot.filled{animation:dotPop .18s cubic-bezier(.22,1,.36,1) both}
-@media (prefers-reduced-motion:reduce){.splash-logo,.splash-ring,.splash-text,.splash-bar,.modal-wrap:not(.hidden),.modal-wrap:not(.hidden) .modal-card,.modal-wrap:not(.hidden) .pin-popup-card,.modal-wrap:not(.hidden) .calc-card,.pin-dot.filled,.pin-popup-dot.filled{animation:none!important;opacity:1!important;transform:none!important}}
+@media (prefers-reduced-motion:reduce){.splash-logo,.splash-ring,.splash-text,.splash-bar,#home:not(.hidden),#history:not(.hidden),#home:not(.hidden) .card,#addPanel:not(.hidden),.overlay:not(.hidden),.overlay:not(.hidden) .drawer,.modal-wrap:not(.hidden),.mini-pin-overlay:not(.hidden),.modal-wrap:not(.hidden) .modal-card,.modal-wrap:not(.hidden) .pin-popup-card,.modal-wrap:not(.hidden) .calc-card,.mini-pin-overlay:not(.hidden) .pin-popup-card,.mini-pin-overlay:not(.hidden) .modal-card,.msg:not(:empty),.pin-dot.filled,.pin-popup-dot.filled{animation:none!important;opacity:1!important;transform:none!important}button{transition:none!important}}
 </style>
 </head>
 <body class="dark">
@@ -2718,6 +2732,7 @@ function applyDriveDocToApp(doc) {
     pinLock: normalizePin(doc.pinLock)
   };
   persist();
+  render();
   refreshCategorySelects(editingTx && editingTx.mode === "expense" ? parseStoredCategory(editingTx.category).mainCategory : "");
   updateNotesBadge();
   if (!$("notesOverlay").classList.contains("hidden") && !$("notesListPane").classList.contains("hidden")) {
@@ -2805,18 +2820,24 @@ async function driveApiFetch(url, opts, token) {
   }
   return res;
 }
-async function driveFindFile(token) {
+async function driveFindAllFiles(token) {
   const q = encodeURIComponent("name='" + DRIVE_SYNC_FILENAME + "' and trashed=false");
   const fields = encodeURIComponent("files(id,name,headRevisionId,modifiedTime,appProperties)");
-  const res = await driveApiFetch(DRIVE_API_BASE + "/files?spaces=appDataFolder&q=" + q + "&fields=" + fields + "&orderBy=modifiedTime%20desc&pageSize=5", { method: "GET" }, token);
+  const res = await driveApiFetch(DRIVE_API_BASE + "/files?spaces=appDataFolder&q=" + q + "&fields=" + fields + "&orderBy=modifiedTime%20desc&pageSize=20", { method: "GET" }, token);
   if (!res.ok) throw new Error("Drive search failed (" + res.status + ")");
   const json = await res.json();
-  if (!json.files || !json.files.length || !json.files[0].id) return null;
-  const f = json.files[0];
-  return {
-    id: f.id, headRevisionId: f.headRevisionId || "",
-    syncRev: Math.max(0, Math.floor(Number((f.appProperties && f.appProperties.syncRev) || 0)))
-  };
+  if (!json.files || !json.files.length) return [];
+  return json.files
+    .filter(f => f && f.id)
+    .map(f => ({
+      id: f.id,
+      headRevisionId: f.headRevisionId || "",
+      syncRev: Math.max(0, Math.floor(Number((f.appProperties && f.appProperties.syncRev) || 0)))
+    }));
+}
+async function driveFindFile(token) {
+  const files = await driveFindAllFiles(token);
+  return files.length ? files[0] : null;
 }
 async function driveDownloadFile(token, fileId) {
   const res = await driveApiFetch(DRIVE_API_BASE + "/files/" + encodeURIComponent(fileId) + "?alt=media", { method: "GET" }, token);
@@ -2932,7 +2953,8 @@ async function syncFromCloud(forcePull) {
 
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
-      const meta = await driveFindFile(token);
+      const allFiles = await driveFindAllFiles(token);
+      const meta = allFiles.length ? allFiles[0] : null;
       if (!meta) {
         const folded = foldExpiredIntoDriveDoc(localDriveDoc);
         const uploaded = await driveUploadFile(token, null, folded.doc);
@@ -2940,10 +2962,18 @@ async function syncFromCloud(forcePull) {
         break;
       }
       const remoteDoc = await driveDownloadFile(token, meta.id);
-      const merged0 = mergeDriveDocs(localDriveDoc, remoteDoc);
+      let mergedRemote = remoteDoc;
+      const dupFiles = allFiles.slice(1);
+      for (const dup of dupFiles) {
+        try {
+          const dupDoc = await driveDownloadFile(token, dup.id);
+          mergedRemote = mergeDriveDocs(mergedRemote, dupDoc);
+        } catch (e) {}
+      }
+      const merged0 = mergeDriveDocs(localDriveDoc, mergedRemote);
       const folded = foldExpiredIntoDriveDoc(merged0);
       const merged = folded.doc;
-      const shouldUpload = driveDirty || folded.count > 0 || hasDriveLocalAdditions(merged, remoteDoc);
+      const shouldUpload = driveDirty || folded.count > 0 || dupFiles.length > 0 || hasDriveLocalAdditions(merged, remoteDoc);
       if (!shouldUpload) {
         localDriveDoc = Object.assign({}, merged, { syncRev: Math.max(merged.syncRev || 0, meta.syncRev || 0) });
         break;
@@ -2954,6 +2984,12 @@ async function syncFromCloud(forcePull) {
         throw new Error("Drive updated concurrently. Retrying...");
       }
       const saved = await driveUploadFile(token, checkMeta || meta, merged);
+      for (const dup of dupFiles) {
+        if (dup.id === saved.id) continue;
+        try {
+          await driveApiFetch(DRIVE_API_BASE + "/files/" + encodeURIComponent(dup.id), { method: "DELETE" }, token);
+        } catch (e) {}
+      }
       localDriveDoc = Object.assign({}, merged, { syncRev: saved.syncRev });
       break;
     }
@@ -3210,8 +3246,14 @@ window.onGoogleIdToken = async function(idToken, email, displayName) {
   try {
     await exchangeGoogleIdToken(idToken, email, displayName);
     renderCloudUI();
-    if (hasBridge && typeof window.AndroidBridge.requestDriveAuth === 'function') {
-      window.AndroidBridge.requestDriveAuth();
+    if (hasBridge) {
+      manualDriveAuthRequested = true;
+      const targetEmail = (authSession && authSession.email) || email || '';
+      if (typeof window.AndroidBridge.requestDriveAuthForEmail === 'function') {
+        window.AndroidBridge.requestDriveAuthForEmail(targetEmail);
+      } else if (typeof window.AndroidBridge.requestDriveAuth === 'function') {
+        window.AndroidBridge.requestDriveAuth();
+      }
       notify('Signed in! Connecting Google Drive...');
     } else {
       await syncFromCloud();
@@ -3380,17 +3422,22 @@ $('firstWinsToggle').onclick = () => {
   saveSyncMeta();
   renderCloudUI();
 };
+let manualDriveAuthRequested = false;
 window.onDriveAccessToken = function(token) {
+  const showToast = manualDriveAuthRequested;
+  manualDriveAuthRequested = false;
   setDriveAccessToken(token, 3300);
   $("cloudError").textContent = "";
   renderCloudUI();
-  syncFromCloud(true);
+  syncFromCloud(showToast);
 };
 window.onDriveAuthCancelled = function() {
+  manualDriveAuthRequested = false;
   $("cloudError").textContent = "Google Drive permission was cancelled.";
   renderCloudUI();
 };
 window.onDriveAuthError = function(msg) {
+  manualDriveAuthRequested = false;
   $("cloudError").textContent = msg || "Could not connect Google Drive. Check SHA-1 & consent setup.";
   renderCloudUI();
 };
@@ -3399,15 +3446,23 @@ function trySilentDriveAuth() {
   if (!authSession || !isOnline() || getDriveAccessToken()) return;
   if (Date.now() - lastSilentDriveAuthAt < 20000) return;
   lastSilentDriveAuthAt = Date.now();
-  if (hasBridge && typeof window.AndroidBridge.requestDriveAuthSilent === "function") {
+  const targetEmail = (authSession && authSession.email) || "";
+  if (hasBridge && typeof window.AndroidBridge.requestDriveAuthSilentForEmail === "function") {
+    try { window.AndroidBridge.requestDriveAuthSilentForEmail(targetEmail); } catch (e) {}
+  } else if (hasBridge && typeof window.AndroidBridge.requestDriveAuthSilent === "function") {
     try { window.AndroidBridge.requestDriveAuthSilent(); } catch (e) {}
   }
 }
 function requestDrivePermission() {
   $("cloudError").textContent = "";
   if (!isOnline()) { $("cloudError").textContent = "Connect to Wi-Fi or Mobile Data first."; return; }
-  if (hasBridge && typeof window.AndroidBridge.requestDriveAuth === "function") {
-    try { window.AndroidBridge.requestDriveAuth(); } catch (e) { $("cloudError").textContent = "Could not open Google Drive authorization."; }
+  const targetEmail = (authSession && authSession.email) || "";
+  if (hasBridge && typeof window.AndroidBridge.requestDriveAuthForEmail === "function") {
+    manualDriveAuthRequested = true;
+    try { window.AndroidBridge.requestDriveAuthForEmail(targetEmail); } catch (e) { manualDriveAuthRequested = false; $("cloudError").textContent = "Could not open Google Drive authorization."; }
+  } else if (hasBridge && typeof window.AndroidBridge.requestDriveAuth === "function") {
+    manualDriveAuthRequested = true;
+    try { window.AndroidBridge.requestDriveAuth(); } catch (e) { manualDriveAuthRequested = false; $("cloudError").textContent = "Could not open Google Drive authorization."; }
   } else {
     $("cloudError").textContent = "Google Drive native auth is available inside the Android app.";
   }
@@ -4887,7 +4942,7 @@ setInterval(() => {
   if (document.visibilityState === 'visible' && authSession && isOnline() && !syncInFlight && !flushInFlight) {
     syncFromCloud(false);
   }
-}, 25000);
+}, 15000);
 if (isPinActive() && pinScope.lockApp) showLockOverlay();
 if (authSession) syncFromCloud(true);
 (function(){
@@ -4896,8 +4951,8 @@ if (authSession) syncFromCloud(true);
   setTimeout(() => {
     sp.classList.add('leave');
     sp.setAttribute('aria-hidden', 'true');
-    setTimeout(() => { if (sp && sp.parentNode) sp.parentNode.removeChild(sp); }, 420);
-  }, 1050);
+    setTimeout(() => { if (sp && sp.parentNode) sp.parentNode.removeChild(sp); }, 380);
+  }, 680);
 })();
 </script>
 </body>

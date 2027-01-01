@@ -551,10 +551,10 @@ async function driveFetch(url: string, init: RequestInit, token: string): Promis
   return res;
 }
 
-export async function findDriveSyncFile(token: string): Promise<DriveFileMeta | null> {
+export async function findAllDriveSyncFiles(token: string): Promise<DriveFileMeta[]> {
   const q = encodeURIComponent(`name='${DRIVE_SYNC_FILENAME}' and trashed=false`);
   const fields = encodeURIComponent('files(id,name,headRevisionId,modifiedTime,appProperties)');
-  const url = `${DRIVE_API_BASE}/files?spaces=appDataFolder&q=${q}&fields=${fields}&orderBy=modifiedTime%20desc&pageSize=5`;
+  const url = `${DRIVE_API_BASE}/files?spaces=appDataFolder&q=${q}&fields=${fields}&orderBy=modifiedTime%20desc&pageSize=20`;
   const res = await driveFetch(url, { method: 'GET' }, token);
   if (!res.ok) {
     throw new Error(`Drive search failed (${res.status}).`);
@@ -569,15 +569,20 @@ export async function findDriveSyncFile(token: string): Promise<DriveFileMeta | 
     }>;
   };
   const files = Array.isArray(json.files) ? json.files : [];
-  if (!files.length || !files[0].id) return null;
-  const f = files[0];
-  return {
-    id: f.id!,
-    name: f.name || DRIVE_SYNC_FILENAME,
-    headRevisionId: f.headRevisionId,
-    modifiedTime: f.modifiedTime,
-    syncRev: Math.max(0, Math.floor(Number(f.appProperties?.syncRev) || 0)),
-  };
+  return files
+    .filter((f): f is NonNullable<typeof f> & { id: string } => Boolean(f && f.id))
+    .map((f) => ({
+      id: f.id,
+      name: f.name || DRIVE_SYNC_FILENAME,
+      headRevisionId: f.headRevisionId,
+      modifiedTime: f.modifiedTime,
+      syncRev: Math.max(0, Math.floor(Number(f.appProperties?.syncRev) || 0)),
+    }));
+}
+
+export async function findDriveSyncFile(token: string): Promise<DriveFileMeta | null> {
+  const files = await findAllDriveSyncFiles(token);
+  return files.length > 0 ? files[0] : null;
 }
 
 export async function downloadDriveSyncFile(
@@ -691,7 +696,8 @@ export async function syncWithGoogleDrive(params: {
   const { token, localDoc, deviceId, dirty, isExpired } = params;
 
   for (let attempt = 0; attempt < MAX_SYNC_RETRIES; attempt++) {
-    const fileMeta = await findDriveSyncFile(token);
+    const allFiles = await findAllDriveSyncFiles(token);
+    const fileMeta = allFiles.length > 0 ? allFiles[0] : null;
 
     if (!fileMeta) {
       let toUpload = { ...localDoc, updatedByDevice: deviceId, updatedAtMs: Date.now() };
@@ -707,7 +713,20 @@ export async function syncWithGoogleDrive(params: {
     }
 
     const remoteDoc = await downloadDriveSyncFile(token, fileMeta.id, deviceId);
-    let merged = mergeSyncDocuments(localDoc, remoteDoc, deviceId);
+    let mergedRemote = remoteDoc;
+    const duplicateFiles = allFiles.slice(1);
+    if (duplicateFiles.length > 0) {
+      for (const dup of duplicateFiles) {
+        try {
+          const dupDoc = await downloadDriveSyncFile(token, dup.id, deviceId);
+          mergedRemote = mergeSyncDocuments(mergedRemote, dupDoc, deviceId);
+        } catch {
+          // Skip unreadable duplicate without failing primary sync
+        }
+      }
+    }
+
+    let merged = mergeSyncDocuments(localDoc, mergedRemote, deviceId);
     let prunedCount = 0;
     if (isExpired) {
       const p = pruneExpiredSyncTransactions(merged, isExpired, deviceId);
@@ -718,6 +737,7 @@ export async function syncWithGoogleDrive(params: {
     const localHasNewerData =
       dirty ||
       prunedCount > 0 ||
+      duplicateFiles.length > 0 ||
       hasLocalAdditions(merged, remoteDoc);
 
     if (!localHasNewerData) {
@@ -742,6 +762,19 @@ export async function syncWithGoogleDrive(params: {
 
     const targetMeta = latestMeta || fileMeta;
     const saved = await uploadDriveSyncFile(token, targetMeta, merged);
+
+    // Clean up duplicate sync files after unified state is safely saved to primary file.
+    if (duplicateFiles.length > 0) {
+      for (const dup of duplicateFiles) {
+        if (dup.id === saved.id) continue;
+        try {
+          await deleteDriveSyncFile(token, dup.id);
+        } catch {
+          // Ignore cleanup errors; next sync will retry cleanup
+        }
+      }
+    }
+
     return {
       mergedDoc: { ...merged, syncRev: saved.syncRev },
       fileMeta: saved,

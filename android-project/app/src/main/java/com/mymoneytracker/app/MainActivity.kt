@@ -1,5 +1,6 @@
 package com.mymoneytracker.app
 
+import android.accounts.Account
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -10,8 +11,10 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Base64
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -67,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private val driveScope = "https://www.googleapis.com/auth/drive.appdata"
     // Strict security: Google Drive access token lives ONLY in memory (never written to disk).
     private var memoryDriveAccessToken: String? = null
+    private var signedInGoogleEmail: String? = null
 
     private val driveAuthLauncher =
         registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -294,6 +298,14 @@ class MainActivity : AppCompatActivity() {
             builtInZoomControls = false
             displayZoomControls = false
             textZoom = 100
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                offscreenPreRaster = true
+            }
+        }
+        webView.overScrollMode = View.OVER_SCROLL_NEVER
+        webView.isVerticalScrollBarEnabled = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         }
 
         val bridge = StorageBridge(
@@ -319,18 +331,19 @@ class MainActivity : AppCompatActivity() {
                     launchGoogleAccountPicker()
                 }
             },
-            onRequestDriveAuth = {
+            onRequestDriveAuth = { email ->
                 runOnUiThread {
-                    requestGoogleDriveAuth(silent = false)
+                    requestGoogleDriveAuth(silent = false, accountEmail = email)
                 }
             },
-            onRequestDriveAuthSilent = {
+            onRequestDriveAuthSilent = { email ->
                 runOnUiThread {
-                    requestGoogleDriveAuth(silent = true)
+                    requestGoogleDriveAuth(silent = true, accountEmail = email)
                 }
             },
             onClearDriveToken = {
                 memoryDriveAccessToken = null
+                signedInGoogleEmail = null
             },
             onThemeChanged = { dark ->
                 applySystemBarTheme(dark)
@@ -455,6 +468,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             try {
                 val tokenCred = GoogleIdTokenCredential.createFrom(credential.data)
+                signedInGoogleEmail = tokenCred.id.trim().takeIf { it.contains("@") }
                 val quotedToken = JSONObject.quote(tokenCred.idToken)
                 val quotedEmail = JSONObject.quote(tokenCred.id)
                 val quotedName = JSONObject.quote(tokenCred.displayName.orEmpty())
@@ -486,11 +500,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestGoogleDriveAuth(silent: Boolean = false) {
+    private fun requestGoogleDriveAuth(silent: Boolean = false, accountEmail: String? = null) {
         try {
-            val request = AuthorizationRequest.builder()
+            val targetEmail = accountEmail?.trim()?.takeIf { it.contains("@") }
+                ?: signedInGoogleEmail?.trim()?.takeIf { it.contains("@") }
+            val reqBuilder = AuthorizationRequest.builder()
                 .setRequestedScopes(listOf(Scope(driveScope)))
-                .build()
+            if (targetEmail != null) {
+                reqBuilder.setAccount(Account(targetEmail, "com.google"))
+            }
+            val request = reqBuilder.build()
             Identity.getAuthorizationClient(this)
                 .authorize(request)
                 .addOnSuccessListener { result ->

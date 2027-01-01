@@ -1239,8 +1239,8 @@ export function MoneyTrackerPreview() {
   const [balancePinOpen, setBalancePinOpen] = useState(false);
 
   useEffect(() => {
-    const leaveTimer = window.setTimeout(() => setSplashStage('leaving'), 1050);
-    const doneTimer = window.setTimeout(() => setSplashStage('done'), 1450);
+    const leaveTimer = window.setTimeout(() => setSplashStage('leaving'), 680);
+    const doneTimer = window.setTimeout(() => setSplashStage('done'), 1050);
     return () => {
       window.clearTimeout(leaveTimer);
       window.clearTimeout(doneTimer);
@@ -2967,7 +2967,7 @@ export function MoneyTrackerPreview() {
             {notice && (
               <div
                 role="status"
-                className={`mb-3 rounded-[10px] px-3.5 py-2.5 text-[13px] font-medium transition-all duration-200 ${
+                className={`mt-notice-in mb-3 rounded-[10px] px-3.5 py-2.5 text-[13px] font-medium transition-all duration-200 ${
                   darkMode
                     ? 'border border-[#274b3e] bg-[#16382f] text-[#edf5f1]'
                     : 'bg-[#173f35] text-white'
@@ -2978,9 +2978,9 @@ export function MoneyTrackerPreview() {
             )}
 
             {page === 'home' ? (
-              <div>
+              <div key="page-home" className="mt-page-in">
                 <div
-                  className={`mb-4 overflow-hidden rounded-[20px] p-[18px] text-white transition-all duration-150 ${
+                  className={`mt-card-in mb-4 overflow-hidden rounded-[20px] p-[18px] text-white transition-all duration-150 ${
                     darkMode
                       ? 'border border-[#1f4d4b] bg-gradient-to-br from-[#0e382d] via-[#104f47] to-[#0c4a6e] shadow-[0_14px_30px_-14px_rgba(8,145,178,0.45)]'
                       : 'bg-gradient-to-br from-[#0f4c3a] via-[#0d7363] to-[#0284c7] shadow-[0_14px_30px_-12px_rgba(2,132,199,0.42)]'
@@ -3036,7 +3036,7 @@ export function MoneyTrackerPreview() {
                   <form
                     onSubmit={handleSaveAdd}
                     noValidate
-                    className={`mb-4 rounded-[16px] border p-4 ${surfaceCls}`}
+                    className={`mt-sheet-in mb-4 rounded-[16px] border p-4 ${surfaceCls}`}
                   >
                     <div className="mb-3 flex items-center justify-between gap-2">
                       <span className={`text-[15px] font-bold ${textCls}`}>Edit Balance</span>
@@ -3516,7 +3516,7 @@ export function MoneyTrackerPreview() {
                 </form>
               </div>
             ) : (
-              <div>
+              <div key="page-history" className="mt-page-in">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <h3 className={`text-[19px] font-bold ${textCls}`}>Transaction History</h3>
                   <select
@@ -3766,11 +3766,11 @@ export function MoneyTrackerPreview() {
                 type="button"
                 aria-label="Close menu"
                 onClick={() => setMenuOpen(false)}
-                className={`absolute inset-0 ${darkMode ? 'bg-black/65' : 'bg-[#07110d]/55'}`}
+                className={`mt-backdrop-in absolute inset-0 ${darkMode ? 'bg-black/65' : 'bg-[#07110d]/55'}`}
               />
               <aside
                 aria-label="App menu"
-                className={`relative z-10 flex h-full w-[78%] max-w-[270px] flex-col shadow-xl ${
+                className={`mt-drawer-in relative z-10 flex h-full w-[78%] max-w-[270px] flex-col shadow-xl ${
                   darkMode
                     ? 'border-l border-[#23352e] bg-[#131f1b] text-[#edf5f1]'
                     : 'bg-white text-[#17221d]'
@@ -4745,9 +4745,9 @@ export function MoneyTrackerPreview() {
                 type="button"
                 aria-label="Close"
                 onClick={() => setPinRequiredModalOpen(false)}
-                className="absolute inset-0 bg-[#071612]/50 backdrop-blur-[2px]"
+                className="mt-backdrop-in absolute inset-0 bg-[#071612]/50 backdrop-blur-[2px]"
               />
-              <div className={`relative z-10 w-full max-w-[290px] rounded-[20px] border p-5 text-center shadow-xl ${surfaceCls}`}>
+              <div className={`mt-modal-in relative z-10 w-full max-w-[290px] rounded-[20px] border p-5 text-center shadow-xl ${surfaceCls}`}>
                 <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#0d9488] to-[#0284c7] text-white">
                   <Lock className="h-5 w-5" />
                 </div>
@@ -4795,11 +4795,11 @@ export function MoneyTrackerPreview() {
                   setEditingTx(null);
                   setEditError('');
                 }}
-                className="absolute inset-0 bg-[#071612]/55 backdrop-blur-[2px]"
+                className="mt-backdrop-in absolute inset-0 bg-[#071612]/55 backdrop-blur-[2px]"
               />
               <form
                 onSubmit={handleSaveEditedTx}
-                className={`relative z-10 w-full max-w-[320px] rounded-[20px] border p-4 shadow-xl ${surfaceCls}`}
+                className={`mt-modal-in relative z-10 w-full max-w-[320px] rounded-[20px] border p-4 shadow-xl ${surfaceCls}`}
               >
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <h4 className={`text-[16px] font-bold ${textCls}`}>
@@ -5083,9 +5083,9 @@ export function MoneyTrackerPreview() {
                   setDeletingTx(null);
                   setDeleteError('');
                 }}
-                className="absolute inset-0 bg-[#071612]/55 backdrop-blur-[2px]"
+                className="mt-backdrop-in absolute inset-0 bg-[#071612]/55 backdrop-blur-[2px]"
               />
-              <div className={`relative z-10 w-full max-w-[300px] rounded-[20px] border p-5 text-center shadow-xl ${surfaceCls}`}>
+              <div className={`mt-modal-in relative z-10 w-full max-w-[300px] rounded-[20px] border p-5 text-center shadow-xl ${surfaceCls}`}>
                 <div
                   className={`mx-auto flex h-11 w-11 items-center justify-center rounded-full ${
                     darkMode ? 'bg-[#3a1f22] text-[#f87171]' : 'bg-[#fdf2f2] text-[#c53b42]'
