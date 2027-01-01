@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
@@ -12,6 +13,10 @@
     background-color: #f4f7f5;
     color: #17221d;
     -webkit-font-smoothing: antialiased;
+  }
+
+  .dark {
+    color-scheme: dark;
   }
 
   h1, h2, h3 {
@@ -58,8 +63,59 @@
   animation: mtSplashBar 0.98s cubic-bezier(0.4, 0, 0.2, 1) 0.15s forwards;
 }
 
+@keyframes mtModalIn {
+  0% { opacity: 0; transform: scale(0.94) translateY(10px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes mtBackdropIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes mtPinShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-8px); }
+  36% { transform: translateX(8px); }
+  54% { transform: translateX(-6px); }
+  72% { transform: translateX(5px); }
+  88% { transform: translateX(-2px); }
+}
+
+@keyframes mtDotPop {
+  0% { transform: scale(0.65); }
+  60% { transform: scale(1.24); }
+  100% { transform: scale(1.08); }
+}
+
+@keyframes mtNoticeIn {
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.96); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+.mt-modal-in {
+  animation: mtModalIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mt-backdrop-in {
+  animation: mtBackdropIn 0.18s ease-out both;
+}
+
+.mt-pin-shake {
+  animation: mtPinShake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.mt-dot-pop {
+  animation: mtDotPop 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mt-notice-in {
+  animation: mtNoticeIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .mt-splash-logo, .mt-splash-ring, .mt-splash-text, .mt-splash-bar {
+  .mt-splash-logo, .mt-splash-ring, .mt-splash-text, .mt-splash-bar,
+  .mt-modal-in, .mt-backdrop-in, .mt-pin-shake, .mt-dot-pop, .mt-notice-in {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;

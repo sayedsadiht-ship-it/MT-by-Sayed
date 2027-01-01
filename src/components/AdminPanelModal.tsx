@@ -55,11 +55,15 @@ interface AdminPanelModalProps {
 }
 
 const CATEGORIES = [
-  'Fuel',
   'House Rent',
   'Electricity Bill',
-  'Groceries',
-  'Mini Spends',
+  'Network Bill',
+  'Bazar - Grocery',
+  'Bazar - Vegetable',
+  'Bazar - Fruits',
+  'Bazar - Food',
+  'Fuel',
+  'Transportation',
 ];
 
 function round2(n: number): number {
@@ -116,7 +120,7 @@ export function AdminPanelModal({
 
   const [txMode, setTxMode] = useState<'add' | 'expense'>('add');
   const [txAmount, setTxAmount] = useState('');
-  const [txCategory, setTxCategory] = useState('Mini Spends');
+  const [txCategory, setTxCategory] = useState('Bazar - Grocery');
   const [txNote, setTxNote] = useState('');
   const [txBusy, setTxBusy] = useState(false);
 
@@ -367,33 +371,6 @@ export function AdminPanelModal({
     }
   }
 
-  async function handleReleaseUserSession() {
-    if (!selectedUser) return;
-    setSaving(true);
-    setError('');
-    try {
-      await updateDoc(doc(db, 'users', selectedUser.uid), {
-        activeDeviceId: '',
-        activeDeviceLabel: '',
-        activeSessionAt: 0,
-        updatedAt: serverTimestamp(),
-      });
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.uid === selectedUser.uid
-            ? { ...u, activeDeviceId: '', activeDeviceLabel: '' }
-            : u
-        )
-      );
-      onNotice('User device lock released.');
-    } catch (err) {
-      setError('Could not release device lock.');
-      handleFirestoreError(err, OperationType.UPDATE, `users/${selectedUser.uid}`);
-    } finally {
-      setSaving(false);
-    }
-  }
-
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return users;
@@ -432,7 +409,9 @@ export function AdminPanelModal({
       role="dialog"
       aria-modal="true"
       aria-label="Admin Panel"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 backdrop-blur-[2px]"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-3 backdrop-blur-[2px] ${
+        darkMode ? 'dark bg-black/65 [color-scheme:dark]' : 'bg-black/55 [color-scheme:light]'
+      }`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -490,7 +469,13 @@ export function AdminPanelModal({
 
         <div className="flex-1 overflow-y-auto p-3.5">
           {error && (
-            <div className="mb-3 rounded-[10px] border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[12px] font-medium text-amber-500">
+            <div
+              className={`mb-3 rounded-[10px] border px-3 py-2 text-[12px] font-medium ${
+                darkMode
+                  ? 'border-amber-400/35 bg-amber-500/12 text-amber-300'
+                  : 'border-amber-400/50 bg-amber-50 text-amber-800'
+              }`}
+            >
               {error}
             </div>
           )}
@@ -509,19 +494,31 @@ export function AdminPanelModal({
                 </div>
                 <div className={`rounded-[12px] border p-2.5 ${subBox}`}>
                   <div className={`text-[10px] font-semibold ${mutedCls}`}>Total Balance</div>
-                  <div className="mt-0.5 text-[16px] font-bold tabular-nums text-emerald-500">
+                  <div
+                    className={`mt-0.5 text-[16px] font-bold tabular-nums ${
+                      darkMode ? 'text-emerald-400' : 'text-emerald-600'
+                    }`}
+                  >
                     {formatMoney(totals.balance)}
                   </div>
                 </div>
                 <div className={`rounded-[12px] border p-2.5 ${subBox}`}>
                   <div className={`text-[10px] font-semibold ${mutedCls}`}>Total Income</div>
-                  <div className="mt-0.5 text-[15px] font-bold tabular-nums text-sky-500">
+                  <div
+                    className={`mt-0.5 text-[15px] font-bold tabular-nums ${
+                      darkMode ? 'text-sky-400' : 'text-sky-700'
+                    }`}
+                  >
                     {formatMoney(totals.income)}
                   </div>
                 </div>
                 <div className={`rounded-[12px] border p-2.5 ${subBox}`}>
                   <div className={`text-[10px] font-semibold ${mutedCls}`}>Total Spent</div>
-                  <div className="mt-0.5 text-[15px] font-bold tabular-nums text-teal-500">
+                  <div
+                    className={`mt-0.5 text-[15px] font-bold tabular-nums ${
+                      darkMode ? 'text-teal-300' : 'text-teal-700'
+                    }`}
+                  >
                     {formatMoney(totals.spent)}
                   </div>
                 </div>
@@ -561,7 +558,11 @@ export function AdminPanelModal({
                           </div>
                         </div>
                         <div className="shrink-0 text-right">
-                          <div className="text-[13px] font-bold tabular-nums text-emerald-500">
+                          <div
+                            className={`text-[13px] font-bold tabular-nums ${
+                              darkMode ? 'text-emerald-400' : 'text-emerald-600'
+                            }`}
+                          >
                             {formatMoney(u.balance)}
                           </div>
                           <div className={`text-[10px] ${mutedCls}`}>
@@ -573,7 +574,7 @@ export function AdminPanelModal({
                         <span className="tabular-nums">In: {formatMoney(u.income)}</span>
                         <span className="tabular-nums">Spent: {formatMoney(u.spent)}</span>
                         <span className="truncate max-w-[100px]">
-                          {u.activeDeviceId ? (u.activeDeviceLabel || 'Active') : 'Idle'}
+                          Multi-phone
                         </span>
                       </div>
                     </button>
@@ -663,15 +664,12 @@ export function AdminPanelModal({
                   <KeyRound className="h-3.5 w-3.5 text-amber-500" />
                   <span>{selectedUser.pinEnabled ? 'Reset PIN' : 'PIN is OFF'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void handleReleaseUserSession()}
-                  disabled={saving || !selectedUser.activeDeviceId}
-                  className={`flex items-center justify-center gap-1.5 rounded-[10px] border px-2.5 py-2 text-[11px] font-semibold disabled:opacity-45 ${subBox} ${textCls}`}
+                <div
+                  className={`flex items-center justify-center gap-1.5 rounded-[10px] border px-2.5 py-2 text-[11px] font-semibold ${subBox} ${mutedCls}`}
                 >
-                  <Smartphone className="h-3.5 w-3.5 text-sky-500" />
-                  <span>{selectedUser.activeDeviceId ? 'Unlock Device' : 'No Lock'}</span>
-                </button>
+                  <Smartphone className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>All Phones Equal</span>
+                </div>
               </div>
 
               {/* Add Entry for User */}
@@ -685,8 +683,8 @@ export function AdminPanelModal({
                       txMode === 'add'
                         ? 'bg-emerald-600 text-white'
                         : darkMode
-                          ? 'bg-[#162620] text-[#92aea3]'
-                          : 'bg-white text-[#556d63] border border-[#c8dbd3]'
+                          ? 'border border-[#293d35] bg-[#162620] text-[#c3d9cf]'
+                          : 'border border-[#c8dbd3] bg-white text-[#556d63]'
                     }`}
                   >
                     + Add Money
@@ -698,8 +696,8 @@ export function AdminPanelModal({
                       txMode === 'expense'
                         ? 'bg-cyan-600 text-white'
                         : darkMode
-                          ? 'bg-[#162620] text-[#92aea3]'
-                          : 'bg-white text-[#556d63] border border-[#c8dbd3]'
+                          ? 'border border-[#293d35] bg-[#162620] text-[#c3d9cf]'
+                          : 'border border-[#c8dbd3] bg-white text-[#556d63]'
                     }`}
                   >
                     Add Expense
@@ -722,7 +720,15 @@ export function AdminPanelModal({
                       className={`w-full rounded-[8px] border px-2 py-1.5 text-[12px] ${inputCls}`}
                     >
                       {CATEGORIES.map((c) => (
-                        <option key={c} value={c}>
+                        <option
+                          key={c}
+                          value={c}
+                          className={
+                            darkMode
+                              ? 'bg-[#131f1b] text-[#edf5f1]'
+                              : 'bg-white text-[#13251f]'
+                          }
+                        >
                           {c}
                         </option>
                       ))}
@@ -784,7 +790,13 @@ export function AdminPanelModal({
                         </div>
                         <span
                           className={`shrink-0 text-[12px] font-bold tabular-nums ${
-                            t.mode === 'add' ? 'text-emerald-500' : 'text-cyan-500'
+                            t.mode === 'add'
+                              ? darkMode
+                                ? 'text-emerald-400'
+                                : 'text-emerald-600'
+                              : darkMode
+                                ? 'text-cyan-400'
+                                : 'text-cyan-700'
                           }`}
                         >
                           {t.mode === 'add' ? '+' : '-'}

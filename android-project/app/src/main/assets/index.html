@@ -1,13 +1,14 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="theme-color" content="#173f35">
+<meta name="theme-color" content="#0e2620">
 <meta name="description" content="Personal money tracker with income, expense history, cloud sync, and PIN lock.">
 <title>Money Tracker</title>
 <style>
-:root{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#13251f;background:#f3f8f6;-webkit-tap-highlight-color:transparent}
+:root{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#13251f;background:#f3f8f6;-webkit-tap-highlight-color:transparent;color-scheme:light}
+html.dark{background:#0b1310;color:#edf5f1;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;padding:16px 14px 96px;max-width:560px;margin-inline:auto;overscroll-behavior-y:contain;transition:background .18s ease,color .18s ease}
 h1{font-size:21px;margin:4px 0 14px;color:#13251f;font-weight:700}
@@ -18,17 +19,26 @@ h2{color:#13251f;margin:18px 0 10px}
 .balance{font-size:31px;font-weight:700;margin:5px 0 14px;overflow-wrap:anywhere;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .edit{border:0;background:white;color:#0d6e5d;border-radius:12px;min-width:40px;height:40px;font-size:18px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 6px 14px rgba(0,0,0,.18);transition:transform .12s ease}
 .edit:active{opacity:.9;transform:scale(.95)}
+.bal-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#e8f1ee;border-radius:11px;padding:4px;margin:8px 0 6px}
+.bal-tabs button{border:0;background:transparent;padding:9px 8px;border-radius:8px;font:inherit;font-size:13px;font-weight:700;color:#526a60;cursor:pointer;transition:background .14s ease,color .14s ease}
+.bal-tabs button.active-add{background:linear-gradient(90deg,#15803d 0%,#10b981 100%);color:white;box-shadow:0 2px 6px rgba(16,185,129,.35)}
+.bal-tabs button.active-less{background:linear-gradient(90deg,#c53b42 0%,#e11d48 100%);color:white;box-shadow:0 2px 6px rgba(225,29,72,.35)}
+button.less-btn{background:linear-gradient(90deg,#c53b42 0%,#e11d48 100%);box-shadow:0 8px 18px -6px rgba(225,29,72,.45)}
+body.dark .bal-tabs{background:#0e1915}
+body.dark .bal-tabs button{color:#8da89d}
+body.dark .bal-tabs button.active-add,body.dark .bal-tabs button.active-less{color:white}
 .icon-btn{border:1px solid #d2e3dc;background:white;color:#135142;border-radius:10px;min-width:40px;height:40px;font-size:17px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;transition:transform .12s ease,background .12s ease}
 .icon-btn:active{background:#e9f4f0;transform:scale(.95)}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}
 .stat-tile{background:rgba(255,255,255,.14);border-radius:12px;padding:8px 11px;backdrop-filter:blur(4px)}
-.stat-label{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:500;color:rgba(209,250,229,.92)}
+.stat-label{display:flex;width:100%;align-items:center;gap:6px;font-size:11px;font-weight:500;line-height:1;white-space:nowrap;color:rgba(209,250,229,.95)}
+.stat-label>span{display:inline-flex;align-items:center;line-height:1}
 .stat-tile.right{text-align:right}
-.stat-tile.right .stat-label{justify-content:flex-end;color:rgba(224,242,254,.92)}
-.stat-dot{width:7px;height:7px;border-radius:999px;flex-shrink:0}
-.stat-dot.in{background:#6ee7b7}
-.stat-dot.out{background:#fcd34d}
-.stat-tile b{display:block;margin-top:2px;font-size:15px}
+.stat-tile.right .stat-label{justify-content:flex-end;color:rgba(224,242,254,.95)}
+.stat-dot{display:inline-block;width:7px;height:7px;border-radius:999px;flex-shrink:0;vertical-align:middle}
+.stat-dot.in{background:#6ee7b7;box-shadow:0 0 6px rgba(110,231,183,.75)}
+.stat-dot.out{background:#fcd34d;box-shadow:0 0 6px rgba(252,211,77,.75)}
+.stat-tile b{display:block;margin-top:4px;font-size:15px;line-height:1.2}
 .panel{background:white;border:1px solid #d7e6e0;border-radius:16px;padding:15px;margin:12px 0;box-shadow:0 8px 24px -14px rgba(15,76,58,.16)}
 label{display:block;font-size:13px;font-weight:600;margin:11px 0 6px;color:#13251f}
 label:first-of-type{margin-top:2px}
@@ -48,6 +58,14 @@ button.btn-sm.dark{background:#135142;color:white;border-color:#135142}
 button.btn-sm.red{color:#c53b42;border-color:#e8c6c8;background:white}
 button.btn-sm.green{background:linear-gradient(90deg,#0d9488 0%,#0284c7 100%);color:white;border-color:transparent}
 button.btn-sm.red-fill{background:#c53b42;color:white;border-color:#c53b42}
+button.google-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:9px;padding:11px 12px;border:1px solid #c6dad2;border-radius:11px;background:#fff;color:#17221d;font:inherit;font-size:13.5px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(15,41,34,.06);transition:transform .12s ease,opacity .15s ease}
+button.google-btn:active{transform:scale(.98)}
+button.google-btn:disabled{opacity:.6;cursor:not-allowed}
+details.email-details{margin-top:10px;border-top:1px solid #e4ece7;padding-top:8px}
+details.email-details summary{font-size:12px;font-weight:600;color:#4f665b;cursor:pointer;user-select:none;padding:3px 0;list-style:none;display:flex;align-items:center;justify-content:space-between}
+details.email-details summary::-webkit-details-marker{display:none}
+details.email-details summary::after{content:'▾';font-size:12px;opacity:.7;transition:transform .15s ease}
+details.email-details[open] summary::after{transform:rotate(180deg)}
 .tabs{display:flex;gap:5px;background:#e8f1ee;border-radius:11px;padding:4px;margin:10px 0}
 .tabs button{flex:1;border:0;background:transparent;padding:10px 6px;border-radius:8px;font:inherit;font-size:14px;font-weight:600;color:#526a60;min-height:42px;cursor:pointer;transition:background .15s ease,color .15s ease}
 .tabs button.active{background:white;color:#135142;box-shadow:0 2px 6px rgba(15,76,58,.1)}
@@ -138,20 +156,81 @@ button.btn-sm.red-fill{background:#c53b42;color:white;border-color:#c53b42}
 .switch-track.on .switch-thumb{transform:translateX(18px)}
 .drawer-footer{margin-top:auto;border-top:1px solid #e1ece7;padding:12px 14px calc(12px + env(safe-area-inset-bottom));text-align:center;font-size:11px;line-height:1.5;color:#556d63}
 .drawer-footer a{color:#0d7363;font-weight:600;text-decoration:underline;text-underline-offset:2px}
-body.dark{background:#0b1310;color:#edf5f1}
-body.dark h1,body.dark h2,body.dark b,body.dark label,body.dark .section-head,body.dark .txhead .tx-title span.label{color:#edf5f1}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.req-star{color:#0284c7}
+.opt-muted{font-weight:400;color:#68776e}
+.auth-info{color:#059669;margin-top:6px;font-weight:600;display:none}
+.dark-accent-link{color:#0f4c3a}
+.cloud-email-lbl{font-size:13px;font-weight:700;color:#13251f;overflow:hidden;text-overflow:ellipsis}
+.verify-warn{color:#bd2933;margin:0 0 6px}
+.scope-paused-note{font-size:10px;color:#b45309;margin-top:6px}
+.del-circle{width:46px;height:46px;margin:0 auto 10px;border-radius:50%;display:grid;place-items:center;background:#fdf2f2;color:#c53b42;font-size:20px}
+.adm-bal{font-size:15px;font-weight:700;color:#059669;font-variant-numeric:tabular-nums}
+.adm-inc{font-size:14px;font-weight:700;color:#0369a1;font-variant-numeric:tabular-nums}
+.adm-spent{font-size:14px;font-weight:700;color:#0f766e;font-variant-numeric:tabular-nums}
+body.dark{background:#0b1310;color:#edf5f1;color-scheme:dark}
+body.dark h1,body.dark h2,body.dark h3,body.dark b,body.dark label,body.dark .section-head,body.dark .txhead .tx-title span.label,body.dark .cloud-email-lbl{color:#edf5f1}
 body.dark .card{background:linear-gradient(135deg,#0e382d 0%,#104f47 52%,#0c4a6e 100%);border:1px solid #1f4d4b;box-shadow:0 14px 30px -14px rgba(8,145,178,.42)}
 body.dark .panel,body.dark .modal,body.dark .drawer{background:#131f1b;border-color:#23352e;color:#edf5f1;box-shadow:0 8px 24px -12px rgba(0,0,0,.45)}
+body.dark .drawer{border-left:1px solid #23352e}
+body.dark .overlay,body.dark .modal-wrap{background:rgba(0,0,0,.66);backdrop-filter:blur(2px)}
 body.dark .drawer-head,body.dark .drawer-footer,body.dark .section-div,body.dark .tx{border-color:#22322c}
 body.dark .drawer-profile,body.dark .drawer-toggle,body.dark .box{background:#0e1915;border-color:#24362f;color:#edf5f1}
+body.dark .drawer-profile:active,body.dark .drawer-toggle:active{background:#172721}
 body.dark .drawer-profile b{color:#edf5f1!important}
+body.dark .avatar-lg{border-color:#2c463c}
 body.dark input,body.dark select,body.dark textarea{background:#0e1714;border-color:#293d35;color:#edf5f1}
+body.dark option{background:#131f1b;color:#edf5f1}
 body.dark input::placeholder,body.dark textarea::placeholder{color:#637e73}
 body.dark .icon-btn,body.dark button.secondary,body.dark button.btn-sm{background:#162620;border-color:#293d35;color:#d8efe5}
+body.dark .icon-btn:active,body.dark button.secondary:active,body.dark button.btn-sm:active{background:#1f342c}
 body.dark button.btn-sm.red{background:#2a191b;border-color:#4a2b2e;color:#f87171}
-body.dark button.btn-sm.dark{background:#135142;border-color:#1f6454;color:white}
+body.dark button.btn-sm.dark{background:#164236;border-color:#24594a;color:#edf5f1}
 body.dark button.btn-sm.green{background:linear-gradient(90deg,#0d9488 0%,#0284c7 100%);border-color:transparent;color:white}
 body.dark button.btn-sm.red-fill{background:#c53b42;border-color:#c53b42;color:white}
+body.dark button.google-btn{background:#162620;border-color:#2d473d;color:#eef6f2;box-shadow:none}
+body.dark details.email-details{border-top-color:#23372f}
+body.dark details.email-details summary{color:#9db9ac}
+body.dark .req-star{color:#38bdf8}
+body.dark .opt-muted{color:#92aea3}
+body.dark .auth-info{color:#34d399}
+body.dark .dark-accent-link{color:#6ee7b7}
+body.dark .verify-warn{color:#f87171}
+body.dark .scope-paused-note{color:#fcd34d}
+body.dark .del-circle{background:#3a1f22;color:#f87171}
+body.dark .adm-bal{color:#34d399}
+body.dark .adm-inc{color:#38bdf8}
+body.dark .adm-spent{color:#5eead4}
+body.dark .edit-lock-badge{border-color:#104f47}
+body.dark .switch-track{background:#2a3f37}
+body.dark .switch-track.on{background:linear-gradient(90deg,#10b981,#0284c7)}
+body.dark .link-btn{color:#5eead4}
+body.dark .link-btn.remove{color:#f87171}
+.hist-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;margin-bottom:8px}
+.hist-head h2{margin:0;font-size:20px}
+.month-select{width:auto!important;min-width:118px;padding:7px 10px!important;font-size:12px!important;font-weight:700;border-radius:9px!important}
+.hist-summary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:#f4f9f7;border:1px solid #d7e6e0;border-radius:12px;padding:8px 6px;margin-bottom:10px;text-align:center}
+.hist-sum-lbl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#5b7369}
+.hist-sum-val{font-size:12.5px;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
+.hist-sum-val.in{color:#059669}
+.hist-sum-val.out{color:#d97706}
+.hist-sum-mid{border-left:1px solid #d7e6e0;border-right:1px solid #d7e6e0}
+.month-hdr{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#0f6b56;padding:10px 0 6px;border-bottom:1px solid #e1ece7}
+.tx-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-left:16px}
+.tx-foot .date{margin-top:0;padding-left:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx-actions{display:flex;gap:5px;flex-shrink:0}
+.tx-act-btn{border:1px solid #c6dad2;background:#fff;color:#135142;border-radius:7px;padding:4px 8px;font:inherit;font-size:11px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:3px}
+.tx-act-btn:active{transform:scale(.95)}
+.tx-act-btn.del{border-color:#e8c6c8;color:#c53b42;background:#fff}
+.hist-footnote{text-align:center;font-size:11px;color:#5b7369;margin:8px 0 2px}
+body.dark .hist-summary{background:#0e1915;border-color:#24362f}
+body.dark .hist-sum-lbl,body.dark .hist-footnote{color:#8da89d}
+body.dark .hist-sum-val.in{color:#34d399}
+body.dark .hist-sum-val.out{color:#fcd34d}
+body.dark .hist-sum-mid{border-color:#24362f}
+body.dark .month-hdr{color:#7fd3ab;border-bottom-color:#22322c}
+body.dark .tx-act-btn{background:#162620;border-color:#293d35;color:#d8efe5}
+body.dark .tx-act-btn.del{background:#2a191b;border-color:#4a2b2e;color:#f87171}
 body.dark .tabs{background:#0e1915}
 body.dark .tabs button{color:#8da89d}
 body.dark .tabs button.active{background:#1b2e27;color:#e8f6f0}
@@ -162,9 +241,14 @@ body.dark .plus{color:#34d399}
 body.dark .minus{color:#fcd34d}
 body.dark .note,body.dark .hint,body.dark .empty,body.dark .sync-pill,body.dark .drawer-empty,body.dark .drawer-footer{color:#92aea3}
 body.dark .date{color:#799489}
-body.dark .error{color:#e05d65}
+body.dark .error{color:#f87171}
 body.dark .drawer-footer a{color:#6ee7b7}
 body.dark #pinProfileForgotBtn{color:#6ee7b7!important}
+body.dark .tx-act-btn:active{background:#1f342c}
+body.dark .tx-act-btn.del:active{background:#382124}
+body.dark .mini-pin-overlay{background:rgba(0,0,0,.66)}
+body.dark .mini-key:active{background:#22352f}
+body.dark .mini-key.alt:active{background:#182621}
 .scope-box{margin-top:8px;padding:10px;border:1px solid #d7e6e0;background:#f4f9f7;border-radius:11px}
 .scope-title{font-size:11px;font-weight:600;color:#556d63;margin-bottom:7px}
 .scope-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;border:0;background:transparent;padding:2px 0;font:inherit;text-align:left;cursor:pointer;color:#13251f}
@@ -203,6 +287,64 @@ body.dark .mini-key{background:#192823;border-color:#263a33;color:#edf5f1}
 body.dark .mini-key.alt{background:#101a16;border-color:#22332d;color:#92aea3}
 body.dark .mini-key:active{background:#22352f}
 body.dark .mini-pin-forgot{color:#6ee7b7}
+/* Notes & Calculator */
+.drawer-item-meta{font-size:11px;font-weight:600;color:#687d74;flex-shrink:0}
+body.dark .drawer-item-meta{color:#8aa79c}
+.notes-list{display:flex;flex-direction:column;gap:8px;max-height:54vh;overflow-y:auto;padding-right:2px}
+.note-card{border:1px solid #d7e6e0;background:#f4f9f7;border-radius:12px;padding:11px 12px;transition:background .12s ease}
+.note-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;cursor:pointer}
+.note-card-title{font-size:14px;font-weight:700;color:#13251f;line-height:1.3;word-break:break-word}
+.note-card-preview{font-size:12.5px;color:#556d63;margin-top:4px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;word-break:break-word}
+.note-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:7px;border-top:1px solid #e1ece7}
+.note-card-date{font-size:11px;color:#6c8279;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.note-view-body{border:1px solid #d7e6e0;background:#f4f9f7;border-radius:12px;padding:12px;font-size:14px;line-height:1.58;color:#13251f;white-space:pre-wrap;overflow-wrap:anywhere;min-height:120px;max-height:46vh;overflow-y:auto}
+.note-view-meta{font-size:11.5px;color:#6c8279;margin:0 0 10px}
+body.dark .note-card,body.dark .note-view-body{background:#0e1915;border-color:#24362f;color:#edf5f1}
+body.dark .note-card-title{color:#edf5f1}
+body.dark .note-card-preview{color:#9db9ac}
+body.dark .note-card-foot{border-top-color:#22322c}
+body.dark .note-card-date,body.dark .note-view-meta{color:#7f9b90}
+.calc-card{width:100%;max-width:278px;background:white;border:1px solid #d7e6e0;border-radius:20px;padding:14px;box-shadow:0 22px 48px -12px rgba(0,0,0,.48)}
+.calc-display{border:1px solid #d2e3dc;background:#f1f7f5;border-radius:14px;padding:10px 12px;text-align:right;margin-top:10px}
+.calc-expr{font-size:12px;color:#556d63;min-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.calc-value{font-size:28px;font-weight:700;color:#13251f;margin-top:2px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.calc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:11px}
+.calc-btn{height:46px;border:1px solid #d8e7e1;border-radius:12px;background:#f4f9f7;color:#13251f;font:inherit;font-size:18px;font-weight:600;cursor:pointer;font-variant-numeric:tabular-nums;transition:transform .09s ease,background .1s ease}
+.calc-btn:active{transform:scale(.94);background:#e3f0ec}
+.calc-btn.span2{grid-column:span 2}
+.calc-btn.alt{background:white;border-color:#d8e7e1;color:#556d63;font-size:15px;font-weight:700}
+.calc-btn.op{background:#e6f4f1;border-color:#b8dfd6;color:#0f6b56;font-size:21px;font-weight:700}
+.calc-btn.op.active{background:#0d9488;border-color:#0d9488;color:white}
+.calc-btn.eq{background:linear-gradient(135deg,#0d9488,#0284c7);border-color:transparent;color:white;font-size:21px;font-weight:700}
+body.dark .calc-card{background:#131f1b;border-color:#23352e}
+body.dark .calc-display{background:#0d1714;border-color:#263a33}
+body.dark .calc-expr{color:#8da89d}
+body.dark .calc-value{color:#edf5f1}
+body.dark .calc-btn{background:#192823;border-color:#263a33;color:#edf5f1}
+body.dark .calc-btn:active{background:#22352f}
+body.dark .calc-btn.alt{background:#101a16;border-color:#22332d;color:#a9c2b8}
+body.dark .calc-btn.alt:active{background:#182621}
+body.dark .calc-btn.op{background:#12332d;border-color:#1f4e45;color:#5eead4}
+body.dark .calc-btn.op:active{background:#1a473f}
+body.dark .calc-btn.op.active{background:#0d9488;border-color:#14b8a6;color:white}
+body.dark .calc-btn.eq{background:linear-gradient(135deg,#0d9488,#0284c7);border-color:transparent;color:white}
+.cat-label-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px}
+.cat-label-row label{margin:0}
+.cat-custom-btn{border:1px solid #c8dfd4;background:#eef8f3;color:#0f5c45;border-radius:8px;padding:3px 9px;font:inherit;font-size:11.5px;font-weight:700;cursor:pointer;line-height:1.3}
+.cat-custom-btn:active{transform:scale(.96)}
+.cat-sub-box{margin-top:9px;padding:10px;border:1px solid #d7e6e0;background:#f4f9f7;border-radius:10px}
+.cat-sub-box label:first-child{margin-top:0}
+.cat-sub-box input,.cat-sub-box select{margin-top:4px;min-height:40px;font-size:14px;padding:8px 10px}
+.custom-cat-row{display:flex;align-items:center;gap:6px}
+.custom-cat-row input{margin:0;flex:1;min-width:0;min-height:36px;font-size:13px;padding:6px 9px}
+.custom-cat-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.custom-cat-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid #cfe0d8;background:#fff;color:#234036;border-radius:7px;padding:2px 6px 2px 8px;font-size:11.5px;font-weight:600}
+.custom-cat-chip button{border:0;background:transparent;color:inherit;font:inherit;padding:0;margin:0;cursor:pointer;line-height:1.2}
+.custom-cat-chip .custom-cat-x{color:#c53b42;font-weight:700;padding:0 2px}
+body.dark .cat-custom-btn{border-color:#274639;background:#132920;color:#7fd3ab}
+body.dark .cat-sub-box{background:#0e1915;border-color:#24362f}
+body.dark .custom-cat-chip{border-color:#2c4038;background:#131f1b;color:#cfe0d8}
+body.dark .custom-cat-chip .custom-cat-x{color:#f87171}
 .splash-screen{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(145deg,#0f2922 0%,#0d7363 52%,#0284c7 100%);color:white;transition:opacity .38s ease,transform .38s ease}
 .splash-screen.leave{opacity:0;transform:scale(1.05);pointer-events:none}
 .splash-logo-wrap{position:relative;display:flex;align-items:center;justify-content:center}
@@ -217,10 +359,16 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
 @keyframes spRing{0%{opacity:.55;transform:scale(.85)}100%{opacity:0;transform:scale(1.65)}}
 @keyframes spUp{0%{opacity:0;transform:translateY(12px)}100%{opacity:1;transform:translateY(0)}}
 @keyframes spBar{0%{transform:scaleX(0)}100%{transform:scaleX(1)}}
-@media (prefers-reduced-motion:reduce){.splash-logo,.splash-ring,.splash-text,.splash-bar{animation:none!important;opacity:1!important;transform:none!important}}
+@keyframes modalIn{0%{opacity:0;transform:scale(.94) translateY(10px)}100%{opacity:1;transform:scale(1) translateY(0)}}
+@keyframes backdropIn{0%{opacity:0}100%{opacity:1}}
+@keyframes dotPop{0%{transform:scale(.65)}60%{transform:scale(1.24)}100%{transform:scale(1.08)}}
+.modal-wrap:not(.hidden){animation:backdropIn .18s ease-out both}
+.modal-wrap:not(.hidden) .modal-card,.modal-wrap:not(.hidden) .pin-popup-card,.modal-wrap:not(.hidden) .calc-card{animation:modalIn .22s cubic-bezier(.22,1,.36,1) both}
+.pin-dot.filled,.pin-popup-dot.filled{animation:dotPop .18s cubic-bezier(.22,1,.36,1) both}
+@media (prefers-reduced-motion:reduce){.splash-logo,.splash-ring,.splash-text,.splash-bar,.modal-wrap:not(.hidden),.modal-wrap:not(.hidden) .modal-card,.modal-wrap:not(.hidden) .pin-popup-card,.modal-wrap:not(.hidden) .calc-card,.pin-dot.filled,.pin-popup-dot.filled{animation:none!important;opacity:1!important;transform:none!important}}
 </style>
 </head>
-<body>
+<body class="dark">
 <div id="appSplash" class="splash-screen" role="presentation" aria-hidden="false">
   <div class="splash-logo-wrap">
     <span class="splash-ring"></span>
@@ -249,12 +397,12 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
 <section id="home">
   <div class="card">
     <div class="balance-row">
-      <div>
+      <div style="min-width:0">
         <div class="muted">Total Available Balance</div>
         <div class="balance" id="balance">৳0</div>
       </div>
       <span class="edit-wrap">
-        <button class="edit" id="openAdd" aria-label="Add money" title="Add money">✎</button>
+        <button class="edit" id="openAdd" aria-label="Edit balance (PIN required)" title="Add or Less Balance (PIN required)">✎</button>
         <span id="openAddLockBadge" class="edit-lock-badge hidden" aria-hidden="true">🔒</span>
       </span>
     </div>
@@ -272,11 +420,15 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
 
   <section class="panel hidden" id="addPanel">
     <div class="balance-row" style="margin-bottom:6px">
-      <b>Add Money</b>
+      <b>Edit Balance</b>
       <button class="icon-btn" id="closeAdd" aria-label="Close" title="Close">×</button>
     </div>
+    <div class="bal-tabs" role="tablist" aria-label="Balance action">
+      <button id="balModeAddBtn" type="button" role="tab" aria-selected="true" class="active-add">+ Add Balance</button>
+      <button id="balModeLessBtn" type="button" role="tab" aria-selected="false">− Less Balance</button>
+    </div>
     <label for="addAmount">Amount (৳)</label>
-    <input id="addAmount" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Enter amount">
+    <input id="addAmount" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Enter amount to add">
     <div class="dt-row">
       <div>
         <label for="addDate">Date</label>
@@ -290,22 +442,43 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
     <label for="addNote">Note (Optional)</label>
     <input id="addNote" maxlength="500" placeholder="Enter a note (optional)">
     <div class="error" id="addError"></div>
-    <button class="primary" id="saveAdd">Save Money</button>
+    <button class="primary" id="saveAdd">Add Balance</button>
   </section>
 
   <h2 style="font-size:18px">Expense Entry</h2>
   <section class="panel">
     <label for="expenseAmount">Amount (৳)</label>
     <input id="expenseAmount" type="number" min="0.01" step="any" inputmode="decimal" placeholder="Enter expense amount">
-    <label for="category">Expense Category <span style="color:#0284c7">*</span></label>
-    <select id="category" required>
-      <option value="">Select</option>
-      <option value="Fuel">Fuel</option>
-      <option value="House Rent">House Rent</option>
-      <option value="Electricity Bill">Electricity Bill</option>
-      <option value="Groceries">Groceries</option>
-      <option value="Mini Spends">Mini Spends</option>
-    </select>
+    <div class="cat-label-row">
+      <label for="category">Expense Category <span class="req-star">*</span></label>
+      <button type="button" id="openCustomCatBtn" class="cat-custom-btn">+ Custom</button>
+    </div>
+    <select id="category" required></select>
+    <div id="customCatBox" class="cat-sub-box hidden">
+      <div class="custom-cat-row">
+        <input id="customCatInput" type="text" maxlength="40" placeholder="New category name">
+        <button type="button" id="addCustomCatBtn" class="btn-sm green" style="flex:0 0 auto;min-height:36px;padding:0 12px">Add</button>
+        <button type="button" id="closeCustomCatBtn" class="icon-btn" aria-label="Close custom category" style="width:34px;height:34px">×</button>
+      </div>
+      <div id="customCatError" class="error" style="font-size:11.5px;min-height:0"></div>
+      <div id="customCatChips" class="custom-cat-chips"></div>
+    </div>
+    <div id="bazarSubBox" class="cat-sub-box hidden">
+      <label for="bazarSub">Bazar Subcategory <span class="req-star">*</span></label>
+      <select id="bazarSub">
+        <option value="">Select subcategory</option>
+        <option value="Grocery">Grocery</option>
+        <option value="Vegetable">Vegetable</option>
+        <option value="Fruits">Fruits</option>
+        <option value="Food">Food</option>
+      </select>
+    </div>
+    <div id="transportBox" class="cat-sub-box hidden">
+      <label for="transportStart">Address 1 (Start) <span class="req-star">*</span></label>
+      <input id="transportStart" type="text" maxlength="120" placeholder="e.g., Mirpur 10">
+      <label for="transportDest" style="margin-top:8px">Address 2 (Destination) <span class="req-star">*</span></label>
+      <input id="transportDest" type="text" maxlength="120" placeholder="e.g., Motijheel">
+    </div>
     <div class="dt-row">
       <div>
         <label for="expenseDate">Date</label>
@@ -316,7 +489,7 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
         <input id="expenseTime" type="time">
       </div>
     </div>
-    <label for="expenseNote">Expense Note</label>
+    <label id="expenseNoteLabel" for="expenseNote">Expense Note</label>
     <textarea id="expenseNote" maxlength="500" placeholder="Describe the expense"></textarea>
     <div class="error" id="expenseError"></div>
     <button class="primary expense-btn" id="saveExpense">Add Expense</button>
@@ -324,13 +497,22 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
 </section>
 
 <section id="historyPage" class="hidden">
-  <h2 style="font-size:21px;margin-top:4px">Transaction History</h2>
+  <div class="hist-head">
+    <h2>Transaction History</h2>
+    <select id="monthFilter" class="month-select" aria-label="Filter by month"></select>
+  </div>
   <div class="tabs" role="tablist">
     <button class="active" data-filter="All" role="tab">All</button>
     <button data-filter="Added" role="tab">Added</button>
     <button data-filter="Expense" role="tab">Expense</button>
   </div>
+  <div class="hist-summary">
+    <div><div class="hist-sum-lbl">Added</div><div id="histSumAdded" class="hist-sum-val in">৳0</div></div>
+    <div class="hist-sum-mid"><div class="hist-sum-lbl">Spent</div><div id="histSumSpent" class="hist-sum-val out">৳0</div></div>
+    <div><div class="hist-sum-lbl">Records</div><div id="histSumCount" class="hist-sum-val">0</div></div>
+  </div>
   <div class="panel" id="transactions"><div class="empty">No transactions yet.</div></div>
+  <p class="hist-footnote">🔒 Auto-keeps last 6 months • Older auto-removed • Edit &amp; Delete need PIN</p>
 </section>
 
 <nav class="nav" id="mainNav">
@@ -351,15 +533,23 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
         <span id="drawerProfileContact" class="hint" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Tap to edit profile</span>
       </span>
     </button>
-    <button id="darkModeToggle" class="drawer-toggle" type="button" role="switch" aria-checked="false">
+    <button id="darkModeToggle" class="drawer-toggle" type="button" role="switch" aria-checked="true">
       <span>Dark Mode</span>
-      <span id="darkModeTrack" class="switch-track"><span class="switch-thumb"></span></span>
+      <span id="darkModeTrack" class="switch-track on"><span class="switch-thumb"></span></span>
+    </button>
+    <button id="drawerNotesBtn" class="drawer-toggle" type="button">
+      <span>Notes</span>
+      <span id="drawerNotesCount" class="drawer-item-meta"></span>
+    </button>
+    <button id="drawerCalcBtn" class="drawer-toggle" type="button">
+      <span>Calculator</span>
+      <span class="drawer-item-meta">+ − × ÷</span>
     </button>
     <button id="drawerAdminBtn" class="drawer-toggle hidden" type="button" style="background:linear-gradient(90deg,#134e4a,#0f766e,#0284c7);color:white;border-color:transparent;font-weight:700">
       <span>🛡 Admin Panel</span>
       <span style="font-size:10px;opacity:.85;text-transform:uppercase">Owner</span>
     </button>
-    <div class="drawer-empty">More sections coming soon.</div>
+    <div style="flex:1"></div>
     <div class="drawer-footer">
       Any idea? Share with us. Call <a href="tel:01977668660">01977-668660</a>
     </div>
@@ -383,49 +573,63 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
     </div>
     <label for="profileName">Name</label>
     <input id="profileName" type="text" maxlength="80" placeholder="Enter your name">
-    <label for="profileContact">Phone / Email <span style="font-weight:400;color:#68776e">(Optional)</span></label>
+    <label for="profileContact">Phone / Email <span class="opt-muted">(Optional)</span></label>
     <input id="profileContact" type="text" maxlength="120" placeholder="e.g. 017XX-XXXXXX">
     <button class="primary" id="saveProfile">Save Profile</button>
 
     <div class="section-div">
       <div class="section-head">
-        <span>Cloud Sync (Multi-Phone)</span>
+        <span>Google Drive Sync</span>
         <span id="cloudStatusBadge" class="sync-pill">Offline</span>
       </div>
       <div id="cloudSignedOutBox">
-        <p class="hint" style="margin:0 0 8px">New user? Enter your email &amp; a 6+ character password, then tap <strong>Create Account</strong>. Already used Google on web? Tap <strong>Forgot / Set Password</strong>.</p>
-        <input id="authEmail" type="email" placeholder="Email address" autocomplete="email">
-        <input id="authPassword" type="password" placeholder="Password (min 6 chars)" style="margin-top:8px" autocomplete="current-password">
+        <p class="hint" style="margin:0 0 9px">Connect Google Drive to sync transactions, balance, notes, and custom categories in a private app-only folder across all your phones.</p>
+        <button id="googleSignInBtn" type="button" class="google-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.81-.07-1.6-.21-2.36H12v4.47h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.72z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.29v3.11A12 12 0 0 0 12 24z"/>
+            <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l3.99-3.11z"/>
+            <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l3.99 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
+          </svg>
+          <span id="googleSignInLabel">Continue with Google Drive</span>
+        </button>
         <div class="error" id="authError"></div>
-        <div id="authInfo" class="hint" style="color:#059669;margin-top:6px;font-weight:600;display:none"></div>
-        <div class="btn-row">
-          <button id="authSignInBtn" type="button" class="btn-sm dark">Sign In</button>
-          <button id="authSignUpBtn" type="button" class="btn-sm green">Create Account</button>
-        </div>
-        <button id="authResetBtn" type="button" class="link-btn" style="width:100%;text-align:center;font-size:12px;margin-top:8px;text-decoration:underline;color:#0f4c3a">Forgot / Set Password?</button>
+        <div id="authInfo" class="hint auth-info"></div>
+        <details class="email-details" id="emailAuthDetails">
+          <summary>Or use Email &amp; Password</summary>
+          <div style="margin-top:8px">
+            <input id="authEmail" type="email" placeholder="Email address" autocomplete="email">
+            <input id="authPassword" type="password" placeholder="Password (min 6 chars)" style="margin-top:8px" autocomplete="current-password">
+            <div class="btn-row">
+              <button id="authSignInBtn" type="button" class="btn-sm dark">Sign In</button>
+              <button id="authSignUpBtn" type="button" class="btn-sm green">Create Account</button>
+            </div>
+            <button id="authResetBtn" type="button" class="link-btn dark-accent-link" style="width:100%;text-align:center;font-size:12px;margin-top:8px;text-decoration:underline">Forgot / Set Password?</button>
+          </div>
+        </details>
       </div>
       <div id="cloudSignedInBox" class="box hidden">
-        <div id="cloudEmailLabel" style="font-size:13px;font-weight:700;color:#17221d;overflow:hidden;text-overflow:ellipsis"></div>
-        <div id="cloudSyncMsg" class="hint" style="margin-top:2px">Ready to sync</div>
+        <div id="cloudEmailLabel" class="cloud-email-lbl"></div>
+        <div id="cloudSyncMsg" class="hint" style="margin-top:2px">Ready to connect Drive</div>
         <div id="cloudVerifyBox" class="hidden" style="margin-top:8px">
-          <p class="hint" style="color:#bd2933;margin:0 0 6px">Verify your email once to enable cloud writes.</p>
+          <p class="hint verify-warn">Connect Google Drive permission to sync across devices.</p>
           <div class="btn-row" style="margin-top:0">
             <button id="sendVerifyBtn" type="button" class="btn-sm">Send Verify Email</button>
             <button id="checkVerifyBtn" type="button" class="btn-sm green">I Verified</button>
           </div>
         </div>
-        <div class="btn-row">
+        <div class="btn-row" style="flex-wrap:wrap">
+          <button id="reconnectDriveBtn" type="button" class="btn-sm green">Connect Drive</button>
           <button id="syncNowBtn" type="button" class="btn-sm dark">Sync Now</button>
           <button id="authSignOutBtn" type="button" class="btn-sm red">Sign Out</button>
         </div>
         <div class="scope-box" style="margin-top:8px">
-          <button id="firstWinsToggle" type="button" class="scope-row" role="switch" aria-checked="true" style="border-top:0;padding-top:0;margin-top:0">
-            <span>
-              <span class="s-title">First Entry Wins</span>
-              <span id="firstWinsSub" class="s-sub">Offline clash: keep whichever phone saves first</span>
-            </span>
+          <div class="hint" style="margin:0;font-size:10px;line-height:1.4">Private app-only Google Drive folder syncs transactions, balance, notes, and custom categories across all phones signed into this Gmail with duplicate prevention &amp; automatic conflict merge.</div>
+          <button id="firstWinsToggle" type="button" class="hidden" role="switch" aria-checked="true">
+            <span id="firstWinsSub"></span>
             <span id="firstWinsTrack" class="switch-track on"><span class="switch-thumb"></span></span>
           </button>
+          <button id="resetDriveBtn" type="button" class="link-btn" style="margin-top:6px;padding:0;font-size:11px;font-weight:600;color:#c53b42;text-decoration:underline">🔒 Reset Cloud Backup</button>
         </div>
         <div class="error" id="cloudError"></div>
       </div>
@@ -455,11 +659,11 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
           <button id="scopeBalanceToggle" type="button" class="scope-row" role="switch" aria-checked="false">
             <span>
               <span class="s-title">Balance Edit Lock</span>
-              <span class="s-sub">Compact PIN popup to add/edit balance</span>
+              <span class="s-sub">Always required for Balance Add/Less &amp; History Edit/Delete</span>
             </span>
             <span id="scopeBalanceTrack" class="switch-track"><span class="switch-thumb"></span></span>
           </button>
-          <div id="scopePausedNote" class="hint hidden" style="font-size:10px;color:#d97706;margin-top:6px">Both switches are off — turn one on to use your saved PIN.</div>
+          <div id="scopePausedNote" class="hint scope-paused-note hidden">Both switches are off — turn one on to use your saved PIN.</div>
         </div>
       </div>
       <div id="pinFormBox" class="box hidden">
@@ -497,17 +701,20 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
   </div>
 </div>
 
-<div id="balancePinOverlay" class="mini-pin-overlay hidden" role="dialog" aria-modal="true" aria-label="Enter PIN to edit balance">
-  <div class="mini-pin-card">
+<div id="balancePinOverlay" class="mini-pin-overlay hidden" role="dialog" aria-modal="true" aria-label="Enter PIN to continue">
+  <div class="mini-pin-card" style="max-width:278px;border-radius:22px;box-shadow:0 24px 56px -12px rgba(0,0,0,.58)">
     <div class="mini-pin-head">
       <div class="mini-pin-title">
-        <span class="mini-pin-badge" aria-hidden="true">🔒</span>
-        <span>PIN to Edit Balance</span>
+        <span class="mini-pin-badge" aria-hidden="true" style="width:32px;height:32px;font-size:13px">🔒</span>
+        <span style="min-width:0">
+          <span id="miniPinTitleText" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">PIN to Edit Balance</span>
+          <span class="hint" style="display:block;font-size:10px;font-weight:500;line-height:1.2">Enter your 4–6 digit PIN to continue</span>
+        </span>
       </div>
       <button id="closeBalancePin" type="button" class="icon-btn" style="min-width:28px;height:28px;font-size:14px;border-radius:8px" aria-label="Close">×</button>
     </div>
-    <div id="miniPinDots" class="mini-pin-dots"></div>
-    <div id="miniPinMsg" class="mini-pin-msg">Auto-opens on correct PIN</div>
+    <div id="miniPinDots" class="mini-pin-dots" style="height:40px;margin-top:14px"></div>
+    <div id="miniPinMsg" class="mini-pin-msg" style="min-height:18px;margin-top:8px">Secured with salted PIN verification</div>
     <div id="miniPinKeypad" class="mini-keypad">
       <button type="button" class="mini-key" data-key="1">1</button>
       <button type="button" class="mini-key" data-key="2">2</button>
@@ -523,6 +730,188 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
       <button type="button" class="mini-key alt" data-key="del" aria-label="Delete digit">⌫</button>
     </div>
     <button id="miniPinForgotBtn" type="button" class="mini-pin-forgot">Forgot PIN?</button>
+  </div>
+</div>
+
+<div id="pinRequiredOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="PIN Setup Required" style="z-index:1060">
+  <div class="modal" style="text-align:center">
+    <div style="width:46px;height:46px;margin:0 auto 10px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#0d9488,#0284c7);color:#fff;font-size:20px">🔒</div>
+    <h3 style="margin:0 0 6px;font-size:17px">PIN Setup Required</h3>
+    <p class="hint" style="margin:0 0 14px;line-height:1.45">To protect your records, set a 4–6 digit PIN before changing your balance, editing/deleting any transaction, or resetting Cloud Sync.</p>
+    <button id="goSetupPinBtn" type="button" class="primary" style="margin-top:0">Set Up PIN Now</button>
+    <button id="closePinReqBtn" type="button" class="secondary" style="width:100%;margin-top:8px">Cancel</button>
+  </div>
+</div>
+
+<div id="editTxOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="Edit transaction" style="z-index:1060">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="editTxHeading" style="margin:0;font-size:17px">Edit Transaction</h3>
+      <button id="closeEditTxBtn" type="button" class="icon-btn" aria-label="Close">×</button>
+    </div>
+    <label for="editTxAmount">Amount (৳)</label>
+    <input id="editTxAmount" type="number" min="0.01" step="any" inputmode="decimal">
+    <div id="editTxCatWrap">
+      <div class="cat-label-row" style="margin-top:8px">
+        <label for="editTxCategory">Category</label>
+        <button type="button" id="openEditCustomCatBtn" class="cat-custom-btn">+ Custom</button>
+      </div>
+      <select id="editTxCategory"></select>
+      <div id="editCustomCatBox" class="cat-sub-box hidden">
+        <div class="custom-cat-row">
+          <input id="editCustomCatInput" type="text" maxlength="40" placeholder="New category name">
+          <button type="button" id="addEditCustomCatBtn" class="btn-sm green" style="flex:0 0 auto;min-height:36px;padding:0 12px">Add</button>
+        </div>
+        <div id="editCustomCatError" class="error" style="font-size:11.5px;min-height:0"></div>
+      </div>
+      <div id="editBazarSubBox" class="cat-sub-box hidden">
+        <label for="editBazarSub">Bazar Subcategory <span class="req-star">*</span></label>
+        <select id="editBazarSub">
+          <option value="">Select subcategory</option>
+          <option value="Grocery">Grocery</option>
+          <option value="Vegetable">Vegetable</option>
+          <option value="Fruits">Fruits</option>
+          <option value="Food">Food</option>
+        </select>
+      </div>
+      <div id="editTransportBox" class="cat-sub-box hidden">
+        <label for="editTransportStart">Address 1 (Start) <span class="req-star">*</span></label>
+        <input id="editTransportStart" type="text" maxlength="120" placeholder="e.g., Mirpur 10">
+        <label for="editTransportDest" style="margin-top:8px">Address 2 (Destination) <span class="req-star">*</span></label>
+        <input id="editTransportDest" type="text" maxlength="120" placeholder="e.g., Motijheel">
+      </div>
+    </div>
+    <div class="dt-row">
+      <div><label for="editTxDate">Date</label><input id="editTxDate" type="date"></div>
+      <div><label for="editTxTime">Time</label><input id="editTxTime" type="time"></div>
+    </div>
+    <label id="editTxNoteLabel" for="editTxNote">Note</label>
+    <input id="editTxNote" type="text" maxlength="500" placeholder="Optional note">
+    <div id="editTxError" class="error"></div>
+    <div class="btn-row" style="margin-top:12px">
+      <button id="cancelEditTxBtn" type="button" class="btn-sm">Cancel</button>
+      <button id="saveEditTxBtn" type="button" class="btn-sm green">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<div id="deleteTxOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="Delete transaction" style="z-index:1060">
+  <div class="modal" style="text-align:center">
+    <div class="del-circle">🗑</div>
+    <h3 style="margin:0 0 6px;font-size:17px">Delete This Entry?</h3>
+    <p class="hint" style="margin:0 0 10px">This will remove the record and adjust your balance automatically.</p>
+    <div id="deleteTxSummary" class="box" style="text-align:left;font-size:12.5px"></div>
+    <div id="deleteTxError" class="error"></div>
+    <div class="btn-row" style="margin-top:12px">
+      <button id="cancelDeleteTxBtn" type="button" class="btn-sm">Cancel</button>
+      <button id="confirmDeleteTxBtn" type="button" class="btn-sm red-fill">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div id="notesOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="Notes" style="z-index:1040">
+  <div class="modal">
+    <div id="notesListPane">
+      <div class="modal-head">
+        <h3 style="margin:0;font-size:17px">Notes</h3>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button id="noteNewBtn" type="button" class="btn-sm green" style="padding:6px 11px;font-size:12px">+ New</button>
+          <button id="closeNotesBtn" type="button" class="icon-btn" style="min-width:34px;height:34px;font-size:16px" aria-label="Close notes">×</button>
+        </div>
+      </div>
+      <div id="notesList" class="notes-list"></div>
+    </div>
+
+    <div id="notesViewPane" class="hidden">
+      <div class="modal-head">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0">
+          <button id="noteViewBackBtn" type="button" class="icon-btn" style="min-width:34px;height:34px;font-size:15px" aria-label="Back to notes">←</button>
+          <h3 id="noteViewTitle" style="margin:0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Note</h3>
+        </div>
+        <button id="closeNotesViewBtn" type="button" class="icon-btn" style="min-width:34px;height:34px;font-size:16px" aria-label="Close notes">×</button>
+      </div>
+      <p id="noteViewDate" class="note-view-meta"></p>
+      <div id="noteViewBody" class="note-view-body"></div>
+      <div class="btn-row" style="margin-top:12px">
+        <button id="noteViewEditBtn" type="button" class="btn-sm green">Edit Note</button>
+        <button id="noteViewDelBtn" type="button" class="btn-sm red">Delete</button>
+      </div>
+    </div>
+
+    <div id="notesFormPane" class="hidden">
+      <div class="modal-head">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0">
+          <button id="noteFormBackBtn" type="button" class="icon-btn" style="min-width:34px;height:34px;font-size:15px" aria-label="Back to notes">←</button>
+          <h3 id="noteFormHeading" style="margin:0;font-size:16px">New Note</h3>
+        </div>
+        <button id="closeNotesFormBtn" type="button" class="icon-btn" style="min-width:34px;height:34px;font-size:16px" aria-label="Close notes">×</button>
+      </div>
+      <label for="noteTitleInput">Title</label>
+      <input id="noteTitleInput" type="text" maxlength="120" placeholder="Note title (optional)">
+      <label for="noteBodyInput">Note</label>
+      <textarea id="noteBodyInput" maxlength="5000" rows="7" placeholder="Write your note here..."></textarea>
+      <div id="noteFormError" class="error"></div>
+      <div class="btn-row" style="margin-top:10px">
+        <button id="noteCancelBtn" type="button" class="btn-sm">Cancel</button>
+        <button id="noteSaveBtn" type="button" class="btn-sm green">Save Note</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="resetDriveOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="Reset Google Drive backup" style="z-index:1070">
+  <div class="modal-card" style="max-width:300px;text-align:center">
+    <h3 style="margin-top:0">Reset Drive Backup?</h3>
+    <p class="hint" style="margin:6px 0 12px">This deletes the saved backup file in your private Google Drive app folder and immediately uploads a fresh copy from this phone.</p>
+    <div class="btn-row">
+      <button id="cancelResetDriveBtn" type="button" class="btn-sm dark">Cancel</button>
+      <button id="confirmResetDriveBtn" type="button" class="btn-sm red">Reset Backup</button>
+    </div>
+  </div>
+</div>
+<div id="deleteNoteOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="Delete note" style="z-index:1065">
+  <div class="modal" style="text-align:center;max-width:320px">
+    <div class="del-circle">🗑</div>
+    <h3 style="margin:0 0 6px;font-size:17px">Delete This Note?</h3>
+    <p class="hint" style="margin:0 0 10px">This note will be permanently removed from this phone.</p>
+    <div id="deleteNoteSummary" class="box" style="text-align:left;font-size:13px;font-weight:600;word-break:break-word"></div>
+    <div class="btn-row" style="margin-top:12px">
+      <button id="cancelDeleteNoteBtn" type="button" class="btn-sm">Cancel</button>
+      <button id="confirmDeleteNoteBtn" type="button" class="btn-sm red-fill">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div id="calcOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="Calculator" style="z-index:1050">
+  <div class="calc-card">
+    <div class="modal-head" style="margin-bottom:0">
+      <h3 style="margin:0;font-size:16px">Calculator</h3>
+      <button id="closeCalcBtn" type="button" class="icon-btn" style="min-width:30px;height:30px;font-size:15px;border-radius:8px" aria-label="Close calculator">×</button>
+    </div>
+    <div class="calc-display" aria-live="polite">
+      <div id="calcExpr" class="calc-expr"></div>
+      <div id="calcValue" class="calc-value">0</div>
+    </div>
+    <div id="calcKeypad" class="calc-grid">
+      <button type="button" class="calc-btn alt span2" data-calc="clear">C</button>
+      <button type="button" class="calc-btn alt" data-calc="back" aria-label="Backspace">⌫</button>
+      <button type="button" class="calc-btn op" data-op="/" aria-label="Divide">÷</button>
+      <button type="button" class="calc-btn" data-num="7">7</button>
+      <button type="button" class="calc-btn" data-num="8">8</button>
+      <button type="button" class="calc-btn" data-num="9">9</button>
+      <button type="button" class="calc-btn op" data-op="*" aria-label="Multiply">×</button>
+      <button type="button" class="calc-btn" data-num="4">4</button>
+      <button type="button" class="calc-btn" data-num="5">5</button>
+      <button type="button" class="calc-btn" data-num="6">6</button>
+      <button type="button" class="calc-btn op" data-op="-" aria-label="Subtract">−</button>
+      <button type="button" class="calc-btn" data-num="1">1</button>
+      <button type="button" class="calc-btn" data-num="2">2</button>
+      <button type="button" class="calc-btn" data-num="3">3</button>
+      <button type="button" class="calc-btn op" data-op="+" aria-label="Add">+</button>
+      <button type="button" class="calc-btn span2" data-num="0">0</button>
+      <button type="button" class="calc-btn" data-calc="dot">.</button>
+      <button type="button" class="calc-btn eq" data-calc="eq" aria-label="Equals">=</button>
+    </div>
   </div>
 </div>
 
@@ -599,19 +988,6 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
   </div>
 </div>
 
-<div id="sessionBlockedOverlay" class="lock-screen hidden" role="dialog" aria-modal="true" aria-label="Account active on another device" style="z-index:1100">
-  <div class="lock-card">
-    <div class="lock-badge" style="width:52px;height:52px;margin:0 auto;background:linear-gradient(135deg,#f59e0b,#ea580c);font-size:22px">📱</div>
-    <h3 style="margin:12px 0 4px;font-size:18px;color:white">Active on another device</h3>
-    <p style="margin:0 0 14px;font-size:12px;line-height:1.5;color:#d1ebe2">
-      Your account is currently open on <strong id="sessionBlockedDeviceLabel" style="color:white">another phone</strong>. Only one device can stay logged in at a time.
-    </p>
-    <button id="sessionSwitchBtn" type="button" class="unlock-btn" style="margin-top:0;height:44px;font-size:13px;background:linear-gradient(90deg,#10b981,#0284c7);color:white">Switch to This Device</button>
-    <button id="sessionRetryBtn" type="button" class="lock-ghost" style="margin-top:8px">Try Again</button>
-    <button id="sessionSignOutBtn" type="button" class="lock-ghost" style="margin-top:8px;color:#fde68a">Sign Out</button>
-  </div>
-</div>
-
 <div id="adminOverlay" class="modal-wrap hidden" role="dialog" aria-modal="true" aria-label="Admin Panel" style="z-index:1150">
   <div class="modal" style="padding:0;overflow:hidden;display:flex;flex-direction:column;max-height:88vh">
     <div style="display:flex;align-items:center;justify-content:space-between;background:linear-gradient(90deg,#134e4a,#0f766e,#0284c7);color:white;padding:12px 14px">
@@ -632,9 +1008,9 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
       <div id="adminListView">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
           <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Users</div><div id="admTotalUsers" style="font-size:17px;font-weight:700">0</div></div>
-          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Balance</div><div id="admTotalBalance" style="font-size:15px;font-weight:700;color:#10b981">৳0</div></div>
-          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Income</div><div id="admTotalIncome" style="font-size:14px;font-weight:700;color:#0284c7">৳0</div></div>
-          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Spent</div><div id="admTotalSpent" style="font-size:14px;font-weight:700;color:#0d9488">৳0</div></div>
+          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Balance</div><div id="admTotalBalance" class="adm-bal">৳0</div></div>
+          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Income</div><div id="admTotalIncome" class="adm-inc">৳0</div></div>
+          <div class="box" style="margin:0;padding:8px 10px"><div class="hint" style="font-size:10px;font-weight:600">Total Spent</div><div id="admTotalSpent" class="adm-spent">৳0</div></div>
         </div>
         <input id="adminSearchInput" type="text" placeholder="Search user name or contact..." style="margin-top:10px;min-height:38px;font-size:12px;padding:8px 10px">
         <div id="adminUsersList" style="margin-top:10px;display:flex;flex-direction:column;gap:8px"></div>
@@ -655,7 +1031,7 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
         </div>
         <div class="btn-row" style="margin:0 0 10px">
           <button id="admResetPinBtn" type="button" class="btn-sm">Reset PIN</button>
-          <button id="admUnlockDevBtn" type="button" class="btn-sm">Unlock Device</button>
+          <div class="btn-sm" style="display:flex;align-items:center;justify-content:center;opacity:.85;cursor:default">All Phones Equal</div>
         </div>
         <div class="box" style="margin:0 0 10px">
           <div style="font-size:12px;font-weight:700;margin-bottom:6px">Add Entry for User</div>
@@ -666,11 +1042,15 @@ body.dark .mini-pin-forgot{color:#6ee7b7}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
             <input id="admTxAmount" type="number" step="0.01" min="0.01" placeholder="Amount" style="min-height:36px;font-size:12px;padding:6px 8px">
             <select id="admTxCategory" class="hidden" style="min-height:36px;font-size:12px;padding:6px 8px">
-              <option value="Fuel">Fuel</option>
               <option value="House Rent">House Rent</option>
               <option value="Electricity Bill">Electricity Bill</option>
-              <option value="Groceries">Groceries</option>
-              <option value="Mini Spends" selected>Mini Spends</option>
+              <option value="Network Bill">Network Bill</option>
+              <option value="Bazar - Grocery" selected>Bazar - Grocery</option>
+              <option value="Bazar - Vegetable">Bazar - Vegetable</option>
+              <option value="Bazar - Fruits">Bazar - Fruits</option>
+              <option value="Bazar - Food">Bazar - Food</option>
+              <option value="Fuel">Fuel</option>
+              <option value="Transportation">Transportation</option>
             </select>
           </div>
           <input id="admTxNote" type="text" maxlength="500" placeholder="Note (optional)" style="min-height:36px;font-size:12px;padding:6px 8px;margin-top:6px">
@@ -701,20 +1081,95 @@ let data = {
   income: 0,
   spent: 0,
   history: [],
+  notes: [],
+  customCategories: [],
   profile: { name: '', contact: '', photo: '' },
   pinLock: { pinEnabled: false, pinHash: '', pinSalt: '', pinLength: 0, pinQuestion: '', pinAnswerHash: '', pinAnswerSalt: '' }
 };
+let viewingNoteId = null;
+let editingNoteId = null;
+let deletingNoteId = null;
+let noteFormReturnTo = 'list';
 let authSession = null; // { uid, email, idToken, refreshToken, expiresAt, emailVerified }
 let draftPhoto = '';
 let filter = 'All';
 let currentPage = 'home';
 let pinMode = 'idle';
 let pinEntry = '';
+const PIN_LOCKOUT_KEY = 'moneyTrackerPinLockout_local';
+const PIN_GRANT_TTL_MS = 3 * 60 * 1000;
 let pinFailCount = 0;
 let pinCooldownUntil = 0;
+let pinStrikes = 0;
+let pinCooldownTimer = null;
+let pinGrant = null; // { purpose: 'balance'|'editTx'|'deleteTx', txId?: string, expiresAt: number }
 let pinVerifySeq = 0;
 let pinClearTimer = null;
-let pinPurpose = 'app'; // 'app' | 'balance'
+let pinPurpose = 'app'; // 'app' | 'balance' | 'editTx' | 'deleteTx' | 'resetDrive'
+let pendingTxTarget = null;
+
+function loadPinLockout() {
+  try {
+    const raw = localStorage.getItem(PIN_LOCKOUT_KEY);
+    if (!raw) return;
+    const p = JSON.parse(raw);
+    pinFailCount = (typeof p.fails === 'number' && p.fails >= 0 && p.fails < 5) ? Math.floor(p.fails) : 0;
+    pinCooldownUntil = (typeof p.until === 'number' && p.until > Date.now()) ? p.until : 0;
+    pinStrikes = (typeof p.strikes === 'number' && p.strikes >= 0) ? Math.min(5, Math.floor(p.strikes)) : 0;
+  } catch (e) {}
+}
+function savePinLockout() {
+  try {
+    localStorage.setItem(PIN_LOCKOUT_KEY, JSON.stringify({ fails: pinFailCount, until: pinCooldownUntil, strikes: pinStrikes }));
+  } catch (e) {}
+}
+function issuePinGrant(purpose, txId) {
+  pinGrant = { purpose, txId: txId || '', expiresAt: Date.now() + PIN_GRANT_TTL_MS };
+}
+function clearPinGrant() {
+  pinGrant = null;
+}
+function consumePinGrant(purpose, txId) {
+  if (!isPinActive()) { pinGrant = null; return false; }
+  const g = pinGrant;
+  pinGrant = null;
+  if (!g) return false;
+  if (g.purpose !== purpose) return false;
+  if (Date.now() > g.expiresAt) return false;
+  if ((purpose === 'editTx' || purpose === 'deleteTx') && g.txId !== (txId || '')) return false;
+  return true;
+}
+function syncPinCooldownMsg() {
+  if (pinCooldownTimer) { clearInterval(pinCooldownTimer); pinCooldownTimer = null; }
+  const renderCd = () => {
+    const left = Math.max(0, Math.ceil((pinCooldownUntil - Date.now()) / 1000));
+    if (left <= 0) {
+      if (pinCooldownTimer) { clearInterval(pinCooldownTimer); pinCooldownTimer = null; }
+      pinCooldownUntil = 0;
+      savePinLockout();
+      if ($('miniPinMsg') && $('miniPinMsg').classList.contains('err')) {
+        $('miniPinMsg').textContent = 'Secured with salted PIN verification';
+        $('miniPinMsg').classList.remove('err');
+      }
+      return;
+    }
+    const txt = 'Too many wrong attempts. Try again in ' + left + 's.';
+    if (isMiniPinPurpose(pinPurpose) && $('miniPinMsg')) {
+      $('miniPinMsg').textContent = txt;
+      $('miniPinMsg').classList.add('err');
+    } else if ($('pinUnlockError')) {
+      $('pinUnlockError').textContent = txt;
+    }
+  };
+  if (pinCooldownUntil > Date.now()) {
+    renderCd();
+    pinCooldownTimer = setInterval(renderCd, 500);
+  }
+}
+loadPinLockout();
+let editingTx = null;
+let deletingTx = null;
+let selectedMonth = 'all';
 let isLocked = false;
 let unlockedThisSession = false;
 const PIN_SCOPE_KEY = 'moneyTrackerPinScope_local';
@@ -723,13 +1178,17 @@ const PENDING_OPS_KEY = 'moneyTrackerPendingOps_local';
 const SYNC_META_KEY = 'moneyTrackerSyncMeta_local';
 let pinScope = { lockApp: true, lockBalance: false };
 let deviceId = '';
-const DEVICE_LABEL = hasBridge ? 'Android App' : 'Mobile Web';
 let pendingOps = [];
-let syncMeta = { syncVersion: 0, firstWinsMode: true };
+let syncMeta = { syncVersion: 0, firstWinsMode: false, policyVersion: 2 };
 let cloudBase = { balance: 0, income: 0, spent: 0, history: [] };
-let sessionBlocked = false;
-let sessionBlockedLabel = '';
 let flushInFlight = false;
+let syncInFlight = false;
+let syncQueued = false;
+let syncQueuedForce = false;
+let lastCloudUserUpdateTime = '';
+let lastNotesSyncAt = 0;
+let lastAutoSyncAt = 0;
+let googleSignInBusy = false;
 
 function readPinScope() {
   try {
@@ -758,7 +1217,7 @@ function readPendingOps() {
     const raw = localStorage.getItem(PENDING_OPS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     pendingOps = Array.isArray(parsed)
-      ? parsed.filter(op => op && typeof op.id === 'string' && /^[a-zA-Z0-9_\-]+$/.test(op.id) && (op.mode === 'add' || op.mode === 'expense') && Number(op.amount) > 0)
+      ? parsed.filter(op => op && typeof op.id === 'string' && /^[a-zA-Z0-9_\-]+$/.test(op.id) && (op.mode === 'add' || op.mode === 'expense') && (op.opType === 'delete' || Number(op.amount) > 0))
       : [];
   } catch (e) { pendingOps = []; }
 }
@@ -770,9 +1229,11 @@ function readSyncMeta() {
     const raw = localStorage.getItem(SYNC_META_KEY);
     if (raw) {
       const p = JSON.parse(raw);
+      const pv = Number(p && p.policyVersion) || 1;
       syncMeta = {
         syncVersion: Math.max(0, Math.floor(Number(p && p.syncVersion) || 0)),
-        firstWinsMode: p ? p.firstWinsMode !== false : true
+        firstWinsMode: pv >= 2 ? (p && p.firstWinsMode === true) : false,
+        policyVersion: 2
       };
     }
   } catch (e) {}
@@ -781,40 +1242,78 @@ function saveSyncMeta() {
   try {
     localStorage.setItem(SYNC_META_KEY, JSON.stringify({
       syncVersion: Math.max(0, Math.floor(Number(syncMeta.syncVersion) || 0)),
-      firstWinsMode: Boolean(syncMeta.firstWinsMode)
+      firstWinsMode: Boolean(syncMeta.firstWinsMode),
+      policyVersion: 2
     }));
   } catch (e) {}
 }
 function applyPendingOverlay(base) {
   if (!pendingOps.length) return base;
-  const knownIds = new Set((base.history || []).map(h => h && h.id).filter(Boolean));
   let balance = Number(base.balance || 0);
   let income = Number(base.income || 0);
   let spent = Number(base.spent || 0);
-  const overlaid = [];
+  const history = (base.history || []).map(item => Object.assign({}, item));
+  let changed = false;
   for (const op of pendingOps) {
-    if (knownIds.has(op.id)) continue;
-    if (op.mode === 'add') {
-      balance = round2(balance + op.amount);
-      income = round2(income + op.amount);
-    } else {
-      balance = Math.max(0, round2(balance - op.amount));
-      spent = round2(spent + op.amount);
+    const kind = op.opType || 'create';
+    if (kind === 'create') {
+      if (history.some(h => h && h.id === op.id)) continue;
+      if (op.mode === 'add') {
+        balance = round2(balance + op.amount);
+        income = round2(income + op.amount);
+      } else {
+        balance = Math.max(0, round2(balance - op.amount));
+        spent = round2(spent + op.amount);
+      }
+      history.push({
+        id: op.id,
+        mode: op.mode,
+        amount: op.amount,
+        category: op.mode === 'expense' ? op.category : undefined,
+        note: op.note,
+        date: op.dateLabel,
+        createdAtMs: op.clientCreatedAtMs
+      });
+      changed = true;
+    } else if (kind === 'edit') {
+      const targetId = op.txId || op.id;
+      const idx = history.findIndex(h => h && h.id === targetId);
+      if (idx === -1) continue;
+      const prev = history[idx];
+      const delta = round2(op.amount - prev.amount);
+      if (prev.mode === 'add') {
+        balance = Math.max(0, round2(balance + delta));
+        income = Math.max(0, round2(income + delta));
+      } else {
+        balance = Math.max(0, round2(balance - delta));
+        spent = Math.max(0, round2(spent + delta));
+      }
+      history[idx] = Object.assign({}, prev, {
+        amount: op.amount,
+        category: prev.mode === 'expense' ? op.category : undefined,
+        note: op.note,
+        date: op.dateLabel
+      });
+      changed = true;
+    } else if (kind === 'delete') {
+      const targetId = op.txId || op.id;
+      const idx = history.findIndex(h => h && h.id === targetId);
+      if (idx === -1) continue;
+      const prev = history[idx];
+      if (prev.mode === 'add') {
+        balance = Math.max(0, round2(balance - prev.amount));
+        income = Math.max(0, round2(income - prev.amount));
+      } else {
+        balance = round2(balance + prev.amount);
+        spent = Math.max(0, round2(spent - prev.amount));
+      }
+      history.splice(idx, 1);
+      changed = true;
     }
-    overlaid.push({
-      id: op.id,
-      mode: op.mode,
-      amount: op.amount,
-      category: op.mode === 'expense' ? op.category : undefined,
-      note: op.note,
-      date: op.dateLabel,
-      createdAtMs: op.clientCreatedAtMs
-    });
   }
-  if (!overlaid.length) return base;
-  const mergedHistory = overlaid.reverse().concat(base.history || []);
-  mergedHistory.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-  return { balance: clampBalance(balance), income: clampBalance(income), spent: clampBalance(spent), history: mergedHistory };
+  if (!changed) return base;
+  history.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  return { balance: clampBalance(balance), income: clampBalance(income), spent: clampBalance(spent), history };
 }
 let nativeNetOnline = null;
 let nativeNetType = 'none';
@@ -846,21 +1345,195 @@ function isOnline() {
   return typeof navigator === 'undefined' || navigator.onLine !== false;
 }
 refreshNativeNetwork();
-function setSessionBlockedState(blocked, label) {
-  sessionBlocked = Boolean(blocked);
-  sessionBlockedLabel = label || '';
-  const show = sessionBlocked && Boolean(authSession) && isOnline();
-  $('sessionBlockedDeviceLabel').textContent = sessionBlockedLabel || 'another phone';
-  $('sessionBlockedOverlay').classList.toggle('hidden', !show);
-}
+
+const DEFAULT_CATEGORIES = [
+  'House Rent',
+  'Electricity Bill',
+  'Network Bill',
+  'Bazar',
+  'Fuel',
+  'Transportation'
+];
+const BAZAR_SUBCATEGORIES = ['Grocery', 'Vegetable', 'Fruits', 'Food'];
+const MAX_CATEGORY_LEN = 40;
+const MAX_CUSTOM_CATEGORIES = 50;
+const MAX_ROUTE_ADDR_LEN = 120;
 
 const CATEGORY_COLORS = {
-  'Fuel': '#f59e0b',
   'House Rent': '#6366f1',
   'Electricity Bill': '#0ea5e9',
+  'Network Bill': '#14b8a6',
+  'Bazar': '#10b981',
+  'Fuel': '#f59e0b',
+  'Transportation': '#f43f5e',
+  'Less Balance': '#f43f5e',
   'Groceries': '#10b981',
   'Mini Spends': '#8b5cf6'
 };
+
+function getCategoryColor(cat) {
+  const c = String(cat || '').trim();
+  if (CATEGORY_COLORS[c]) return CATEGORY_COLORS[c];
+  if (c.indexOf('Bazar - ') === 0) return CATEGORY_COLORS['Bazar'];
+  return '#06b6d4';
+}
+
+function normalizeCustomCategories(raw) {
+  if (!Array.isArray(raw)) return [];
+  const defaultsLower = {};
+  DEFAULT_CATEGORIES.forEach(c => { defaultsLower[c.toLowerCase()] = true; });
+  const seen = {};
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (typeof raw[i] !== 'string') continue;
+    const cleaned = raw[i].replace(/\s+/g, ' ').trim().slice(0, MAX_CATEGORY_LEN);
+    if (!cleaned) continue;
+    const lower = cleaned.toLowerCase();
+    if (defaultsLower[lower] || lower.indexOf('bazar - ') === 0 || lower === '__custom__' || seen[lower]) continue;
+    seen[lower] = true;
+    out.push(cleaned);
+    if (out.length >= MAX_CUSTOM_CATEGORIES) break;
+  }
+  return out;
+}
+
+function parseStoredCategory(stored) {
+  const c = String(stored || '').trim();
+  if (!c) return { mainCategory: '', bazarSub: '' };
+  if (c === 'Bazar') return { mainCategory: 'Bazar', bazarSub: '' };
+  if (c.indexOf('Bazar - ') === 0) {
+    return { mainCategory: 'Bazar', bazarSub: c.slice('Bazar - '.length).trim() };
+  }
+  return { mainCategory: c, bazarSub: '' };
+}
+
+function formatStoredCategory(mainCategory, bazarSub) {
+  const main = String(mainCategory || '').trim();
+  if (main === 'Bazar') {
+    const sub = String(bazarSub || '').trim();
+    return (sub ? ('Bazar - ' + sub) : 'Bazar').slice(0, 60);
+  }
+  return main.slice(0, 60);
+}
+
+function formatTransportNote(startAddr, destAddr, extraNote) {
+  const s = String(startAddr || '').replace(/\s+/g, ' ').trim().slice(0, MAX_ROUTE_ADDR_LEN);
+  const d = String(destAddr || '').replace(/\s+/g, ' ').trim().slice(0, MAX_ROUTE_ADDR_LEN);
+  const route = 'From: ' + s + ' → To: ' + d;
+  const extra = String(extraNote || '').trim();
+  return (extra ? (route + ' | ' + extra) : route).slice(0, 500);
+}
+
+function parseTransportNote(note) {
+  const raw = String(note || '').trim();
+  const m = raw.match(/^From:\s*(.+?)\s*(?:→|->)\s*To:\s*([^|]+?)(?:\s*\|\s*([\s\S]*))?$/);
+  if (!m) return { startAddr: '', destAddr: '', extraNote: raw };
+  return {
+    startAddr: String(m[1] || '').trim().slice(0, MAX_ROUTE_ADDR_LEN),
+    destAddr: String(m[2] || '').trim().slice(0, MAX_ROUTE_ADDR_LEN),
+    extraNote: String(m[3] || '').trim()
+  };
+}
+
+function buildCategoryOptionsHtml(selectedVal, extraLegacyVal) {
+  const allCats = DEFAULT_CATEGORIES.concat(normalizeCustomCategories(data.customCategories));
+  let html = '<option value="">Select</option>';
+  allCats.forEach(c => {
+    const sel = c === selectedVal ? ' selected' : '';
+    html += '<option value="' + esc(c) + '"' + sel + '>' + esc(c) + '</option>';
+  });
+  if (extraLegacyVal && extraLegacyVal !== '__custom__' && allCats.indexOf(extraLegacyVal) === -1) {
+    html += '<option value="' + esc(extraLegacyVal) + '"' + (extraLegacyVal === selectedVal ? ' selected' : '') + '>' + esc(extraLegacyVal) + '</option>';
+  }
+  html += '<option value="__custom__">+ Add Custom Category...</option>';
+  return html;
+}
+
+function renderCustomCategoryChips() {
+  const el = $('customCatChips');
+  if (!el) return;
+  const list = normalizeCustomCategories(data.customCategories);
+  if (!list.length) { el.innerHTML = ''; return; }
+  el.innerHTML = list.map(c =>
+    '<span class="custom-cat-chip">' +
+      '<button type="button" data-pick-cat="' + esc(c) + '">' + esc(c) + '</button>' +
+      '<button type="button" class="custom-cat-x" data-rm-cat="' + esc(c) + '" aria-label="Remove ' + esc(c) + '">×</button>' +
+    '</span>'
+  ).join('');
+}
+
+function refreshCategorySelects(editExtraLegacy) {
+  const catEl = $('category');
+  if (catEl) {
+    const cur = catEl.value === '__custom__' ? '' : catEl.value;
+    catEl.innerHTML = buildCategoryOptionsHtml(cur, '');
+    catEl.value = cur;
+    updateExpenseCatFields();
+  }
+  const editEl = $('editTxCategory');
+  if (editEl) {
+    const curEdit = editEl.value === '__custom__' ? '' : editEl.value;
+    editEl.innerHTML = buildCategoryOptionsHtml(curEdit, editExtraLegacy || '');
+    editEl.value = curEdit;
+    updateEditCatFields();
+  }
+  renderCustomCategoryChips();
+}
+
+function updateExpenseCatFields() {
+  const val = $('category').value;
+  $('bazarSubBox').classList.toggle('hidden', val !== 'Bazar');
+  $('transportBox').classList.toggle('hidden', val !== 'Transportation');
+  if ($('expenseNoteLabel')) $('expenseNoteLabel').textContent = val === 'Transportation' ? 'Extra Note (Optional)' : 'Expense Note';
+}
+
+function updateEditCatFields() {
+  const val = $('editTxCategory').value;
+  $('editBazarSubBox').classList.toggle('hidden', val !== 'Bazar');
+  $('editTransportBox').classList.toggle('hidden', val !== 'Transportation');
+  if ($('editTxNoteLabel')) $('editTxNoteLabel').textContent = val === 'Transportation' ? 'Extra Note (Optional)' : 'Note';
+}
+
+function addCustomCategory(rawVal, target) {
+  const errEl = target === 'edit' ? $('editCustomCatError') : $('customCatError');
+  const cleaned = String(rawVal || '').replace(/\s+/g, ' ').trim().slice(0, MAX_CATEGORY_LEN);
+  if (!cleaned) { errEl.textContent = 'Enter a category name.'; return; }
+  const lower = cleaned.toLowerCase();
+  if (lower.indexOf('bazar - ') === 0 || lower === '__custom__') {
+    errEl.textContent = 'Choose a different category name.';
+    return;
+  }
+  const defMatch = DEFAULT_CATEGORIES.find(c => c.toLowerCase() === lower);
+  const list = normalizeCustomCategories(data.customCategories);
+  const cusMatch = list.find(c => c.toLowerCase() === lower);
+  let chosen = defMatch || cusMatch || '';
+  if (!chosen) {
+    if (list.length >= MAX_CUSTOM_CATEGORIES) {
+      errEl.textContent = 'Maximum ' + MAX_CUSTOM_CATEGORIES + ' custom categories allowed.';
+      return;
+    }
+    list.push(cleaned);
+    data.customCategories = list;
+    persist();
+    pushCustomCategoryChange('add', cleaned).catch(() => {});
+    chosen = cleaned;
+  }
+  errEl.textContent = '';
+  refreshCategorySelects(editingTx && editingTx.mode === 'expense' ? parseStoredCategory(editingTx.category).mainCategory : '');
+  if (target === 'edit') {
+    $('editTxCategory').value = chosen;
+    $('editCustomCatBox').classList.add('hidden');
+    $('editCustomCatInput').value = '';
+    $('editTxError').textContent = '';
+    updateEditCatFields();
+  } else {
+    $('category').value = chosen;
+    $('customCatBox').classList.add('hidden');
+    $('customCatInput').value = '';
+    $('expenseError').textContent = '';
+    updateExpenseCatFields();
+  }
+}
 
 const USER_ICON_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 1 0-16 0"/></svg>';
 const USER_ICON_LG = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 1 0-16 0"/></svg>';
@@ -1017,37 +1690,52 @@ function renderProfile() {
 function renderCloudUI() {
   const signedIn = Boolean(authSession && authSession.uid);
   const online = isOnline();
+  const hasToken = Boolean(getDriveAccessToken());
   $('cloudSignedOutBox').classList.toggle('hidden', signedIn);
   $('cloudSignedInBox').classList.toggle('hidden', !signedIn);
   if (!signedIn) {
     $('cloudStatusBadge').textContent = online ? getNetworkLabel() : 'Offline';
   } else if (!online) {
-    $('cloudStatusBadge').textContent = pendingOps.length ? ('Offline (' + pendingOps.length + ')') : 'Offline';
+    $('cloudStatusBadge').textContent = driveDirty ? 'Offline (pending)' : 'Offline';
   } else if (!authSession.emailVerified) {
     $('cloudStatusBadge').textContent = 'Verify email';
-  } else if (sessionBlocked) {
-    $('cloudStatusBadge').textContent = 'Other phone';
-  } else if (pendingOps.length) {
-    $('cloudStatusBadge').textContent = 'Syncing ' + pendingOps.length;
+  } else if (!hasToken) {
+    $('cloudStatusBadge').textContent = 'Connect Drive';
+  } else if (syncInFlight) {
+    $('cloudStatusBadge').textContent = 'Syncing...';
+  } else if (driveDirty) {
+    $('cloudStatusBadge').textContent = 'Pending sync';
   } else {
-    $('cloudStatusBadge').textContent = 'Synced · ' + getNetworkLabel();
+    $('cloudStatusBadge').textContent = 'Drive Synced';
   }
   if (signedIn) {
     $('cloudEmailLabel').textContent = authSession.email || '';
     $('cloudVerifyBox').classList.toggle('hidden', Boolean(authSession.emailVerified));
     if (!online) {
-      $('cloudSyncMsg').textContent = pendingOps.length
-        ? ('Offline — ' + pendingOps.length + ' waiting (Wi-Fi/Data auto-sync)')
-        : 'Offline — auto-syncs on Wi-Fi / Mobile Data';
-    } else if (pendingOps.length) {
-      $('cloudSyncMsg').textContent = pendingOps.length + ' waiting to sync (' + getNetworkLabel() + ')';
+      $('cloudSyncMsg').textContent = driveDirty
+        ? 'Offline — pending changes will auto-sync to Drive when online'
+        : 'Offline — auto-syncs to Google Drive on Wi-Fi / Data';
+    } else if (!hasToken) {
+      $('cloudSyncMsg').textContent = 'Tap Connect Drive to enable private Google Drive sync';
+    } else if (syncInFlight) {
+      $('cloudSyncMsg').textContent = 'Syncing with Google Drive...';
+    } else if (driveDirty) {
+      $('cloudSyncMsg').textContent = 'Local changes ready to sync (' + getNetworkLabel() + ')';
+    } else if (driveLastSyncMs > 0) {
+      const t = new Date(driveLastSyncMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      $('cloudSyncMsg').textContent = 'Google Drive synced · ' + t;
+    } else {
+      $('cloudSyncMsg').textContent = 'Connected to Google Drive app folder';
     }
+    const reconnectBtn = $('reconnectDriveBtn');
+    if (reconnectBtn) reconnectBtn.textContent = hasToken ? 'Reconnect Drive' : 'Connect Drive';
   }
-  $('firstWinsToggle').setAttribute('aria-checked', String(syncMeta.firstWinsMode));
-  $('firstWinsTrack').classList.toggle('on', Boolean(syncMeta.firstWinsMode));
-  $('firstWinsSub').textContent = syncMeta.firstWinsMode
-    ? 'Offline clash: keep whichever phone saves first'
-    : 'Offline clash: add both phones’ entries';
+  const mergeOn = !syncMeta.firstWinsMode;
+  $('firstWinsToggle').setAttribute('aria-checked', String(mergeOn));
+  $('firstWinsTrack').classList.toggle('on', mergeOn);
+  $('firstWinsSub').textContent = mergeOn
+    ? 'Recommended: merge entries safely across all phones'
+    : 'Strict mode: skip stale offline entry if another saved first';
 }
 
 function renderQaUI() {
@@ -1067,12 +1755,13 @@ function renderPinScopeUI() {
   $('scopeBalanceToggle').setAttribute('aria-checked', String(pinScope.lockBalance));
   $('scopeBalanceTrack').classList.toggle('on', pinScope.lockBalance);
   $('scopePausedNote').classList.toggle('hidden', pinScope.lockApp || pinScope.lockBalance);
-  $('openAddLockBadge').classList.toggle('hidden', !(active && pinScope.lockBalance));
+  $('openAddLockBadge').classList.toggle('hidden', !active);
 }
 
 function renderPinUI() {
   const active = isPinActive();
   $('pinStatusBadge').textContent = active ? 'ON' : 'OFF';
+  $('pinStatusBadge').style.color = active ? (isDarkMode() ? '#34d399' : '#059669') : '';
   $('pinOpenSetBtn').classList.toggle('hidden', active);
   $('pinManageRow').classList.toggle('hidden', !active);
   renderPinScopeUI();
@@ -1124,20 +1813,30 @@ function setLockView(view) {
   }
 }
 
+function isMiniPinPurpose(p) {
+  return p === 'balance' || p === 'editTx' || p === 'deleteTx' || p === 'resetDrive';
+}
+
 function triggerPinShake() {
-  const el = pinPurpose === 'balance' ? $('miniPinDots') : $('pinDots');
+  const el = isMiniPinPurpose(pinPurpose) ? $('miniPinDots') : $('pinDots');
   el.classList.remove('shake');
   void el.offsetWidth;
   el.classList.add('shake');
 }
 
-function openBalancePinPopup() {
+function openBalancePinPopup(purpose, titleText, txObj) {
   pinVerifySeq++;
   if (pinClearTimer) { clearTimeout(pinClearTimer); pinClearTimer = null; }
-  pinPurpose = 'balance';
+  pinPurpose = purpose || 'balance';
+  pendingTxTarget = txObj || null;
+  $('miniPinTitleText').textContent = titleText || 'PIN to Edit Balance';
   pinEntry = '';
-  $('miniPinMsg').textContent = 'Auto-opens on correct PIN';
-  $('miniPinMsg').classList.remove('err');
+  if (pinCooldownUntil > Date.now()) {
+    syncPinCooldownMsg();
+  } else {
+    $('miniPinMsg').textContent = 'Secured with salted PIN verification';
+    $('miniPinMsg').classList.remove('err');
+  }
   renderPinDots();
   $('balancePinOverlay').classList.remove('hidden');
 }
@@ -1146,12 +1845,19 @@ function closeBalancePinPopup() {
   pinVerifySeq++;
   if (pinClearTimer) { clearTimeout(pinClearTimer); pinClearTimer = null; }
   pinPurpose = 'app';
+  pendingTxTarget = null;
   pinEntry = '';
   $('balancePinOverlay').classList.add('hidden');
 }
 
 function showLockOverlay(initialView) {
   if (!isPinActive()) return;
+  clearPinGrant();
+  $('addPanel').classList.add('hidden');
+  $('editTxOverlay').classList.add('hidden');
+  $('deleteTxOverlay').classList.add('hidden');
+  editingTx = null;
+  deletingTx = null;
   closeBalancePinPopup();
   pinPurpose = 'app';
   const p = normalizeProfile(data.profile);
@@ -1167,6 +1873,7 @@ function showLockOverlay(initialView) {
   $('lockUserName').classList.toggle('hidden', !p.name);
   pinEntry = '';
   $('pinUnlockError').textContent = 'Auto-unlocks on correct PIN';
+  if (pinCooldownUntil > Date.now()) syncPinCooldownMsg();
   isLocked = true;
   renderPinDots();
   setLockView(initialView || 'keypad');
@@ -1241,6 +1948,26 @@ function saveAuth() {
   } catch (e) {}
 }
 
+function normalizeNotes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const title = String(item.title || '').slice(0, 120);
+    const body = String(item.body || '').slice(0, 5000);
+    if (!title.trim() && !body.trim()) continue;
+    out.push({
+      id: typeof item.id === 'string' && item.id ? item.id : ('note_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+      title: title || 'Untitled Note',
+      body,
+      updatedAt: typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : '',
+      updatedMs: Number.isFinite(Number(item.updatedMs)) ? Number(item.updatedMs) : 0
+    });
+  }
+  out.sort((a, b) => (b.updatedMs || 0) - (a.updatedMs || 0));
+  return out;
+}
+
 function readLocal() {
   try {
     if (hasBridge && typeof window.AndroidBridge.loadData === 'function') {
@@ -1250,7 +1977,9 @@ function readLocal() {
         if (isValidStore(parsed)) {
           data = {
             balance: round2(parsed.balance), income: round2(parsed.income || 0), spent: round2(parsed.spent || 0),
-            history: parsed.history, profile: normalizeProfile(parsed.profile), pinLock: normalizePin(parsed.pinLock)
+            history: parsed.history, notes: normalizeNotes(parsed.notes),
+            customCategories: normalizeCustomCategories(parsed.customCategories),
+            profile: normalizeProfile(parsed.profile), pinLock: normalizePin(parsed.pinLock)
           };
           return;
         }
@@ -1262,7 +1991,9 @@ function readLocal() {
       if (isValidStore(parsed)) {
         data = {
           balance: round2(parsed.balance), income: round2(parsed.income || 0), spent: round2(parsed.spent || 0),
-          history: parsed.history, profile: normalizeProfile(parsed.profile), pinLock: normalizePin(parsed.pinLock)
+          history: parsed.history, notes: normalizeNotes(parsed.notes),
+          customCategories: normalizeCustomCategories(parsed.customCategories),
+          profile: normalizeProfile(parsed.profile), pinLock: normalizePin(parsed.pinLock)
         };
       }
     }
@@ -1289,21 +2020,132 @@ function persist() {
   render();
 }
 
+const MONTH_MAP = { jan:'01', feb:'02', mar:'03', apr:'04', may:'05', jun:'06', jul:'07', aug:'08', sep:'09', oct:'10', nov:'11', dec:'12' };
+const FULL_MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const SHORT_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function parseTxDateParts(dateLabel, fallbackMs) {
+  if (dateLabel) {
+    const m = String(dateLabel).trim().match(/^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})(?:,\s*(\d{1,2}):(\d{2})\s*(am|pm)?)?/i);
+    if (m) {
+      const dd = m[1].padStart(2, '0');
+      const mm = MONTH_MAP[m[2].slice(0, 3).toLowerCase()];
+      const yyyy = m[3];
+      if (mm) {
+        let hour = m[4] ? Number(m[4]) : 12;
+        const minute = m[5] ? m[5].padStart(2, '0') : '00';
+        const mer = (m[6] || '').toLowerCase();
+        if (mer === 'pm' && hour < 12) hour += 12;
+        if (mer === 'am' && hour === 12) hour = 0;
+        return { date: yyyy + '-' + mm + '-' + dd, time: String(Math.max(0, Math.min(23, hour))).padStart(2, '0') + ':' + minute };
+      }
+    }
+  }
+  if (fallbackMs && Number.isFinite(fallbackMs)) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(fallbackMs));
+      const g = t => (parts.find(p => p.type === t) || {}).value || '';
+      const h = g('hour') === '24' ? '00' : g('hour');
+      return { date: g('year') + '-' + g('month') + '-' + g('day'), time: h + ':' + g('minute') };
+    } catch (e) {}
+  }
+  return getDhakaNowParts();
+}
+function getMonthKeyFromTx(tx) { return parseTxDateParts(tx && tx.date, tx && tx.createdAtMs).date.slice(0, 7); }
+function formatMonthHeading(mk) {
+  const p = String(mk || '').split('-');
+  const idx = Number(p[1]) - 1;
+  return (p[0] && idx >= 0 && idx <= 11) ? (FULL_MONTHS[idx] + ' ' + p[0]) : mk;
+}
+function formatMonthShort(mk) {
+  const p = String(mk || '').split('-');
+  const idx = Number(p[1]) - 1;
+  return (p[0] && idx >= 0 && idx <= 11) ? (SHORT_MONTHS[idx] + ' ' + p[0]) : mk;
+}
+function getRollingSixMonthCutoff() {
+  const nowP = getDhakaNowParts().date.split('-').map(Number);
+  // Keep current month + previous 5 calendar months (6 months total).
+  // Jan -> keeps Aug..Jan (removes Jul); Feb -> keeps Sep..Feb (removes Aug).
+  const d = new Date(Date.UTC(nowP[0], nowP[1] - 1 - 5, 1));
+  return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+}
+function isTxExpired(tx, cutoffMonth) {
+  const mk = getMonthKeyFromTx(tx);
+  return /^\d{4}-\d{2}$/.test(mk) && mk < cutoffMonth;
+}
+function pruneExpiredLocalHistory(saveIfChanged) {
+  const cutoff = getRollingSixMonthCutoff();
+  if (selectedMonth !== 'all' && selectedMonth < cutoff) selectedMonth = 'all';
+  const before = (data.history || []).length;
+  const kept = (data.history || []).filter(tx => !isTxExpired(tx, cutoff));
+  if (kept.length !== before) {
+    // Only remove expired history rows — never alter balance, income, or spent totals.
+    data.history = kept;
+    if (saveIfChanged) persist();
+    return true;
+  }
+  return false;
+}
+function getMonthOptions() {
+  const list = [];
+  const nowP = getDhakaNowParts().date.split('-').map(Number);
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(Date.UTC(nowP[0], nowP[1] - 1 - i, 1));
+    list.push(d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0'));
+  }
+  return list;
+}
+
 function render() {
   $('balance').textContent = money(data.balance);
   $('income').textContent = money(data.income);
   $('spent').textContent = money(data.spent);
-  const list = data.history.filter(x => filter === 'All' || (filter === 'Added' ? x.mode === 'add' : x.mode === 'expense'));
-  $('transactions').innerHTML = list.length
-    ? list.map(x => {
-        const dotColor = x.mode === 'add' ? '#10b981' : (CATEGORY_COLORS[x.category] || '#06b6d4');
-        return '<article class="tx">' +
-          '<div class="txhead"><span class="tx-title"><span class="cat-dot" style="background:' + dotColor + '"></span><span class="label">' + esc(x.mode === 'add' ? 'Money Added' : x.category) + '</span></span>' +
-          '<span class="' + (x.mode === 'add' ? 'plus' : 'minus') + '">' + (x.mode === 'add' ? '+' : '−') + ' ' + money(x.amount) + '</span></div>' +
-          (x.note ? '<div class="note">' + esc(x.note) + '</div>' : '') +
-          '<div class="date">◷ ' + esc(x.date) + '</div></article>';
-      }).join('')
-    : '<div class="empty">No transactions yet.</div>';
+  const monthOpts = getMonthOptions();
+  const rollingCutoff = monthOpts[monthOpts.length - 1] || getRollingSixMonthCutoff();
+  if (selectedMonth !== 'all' && !monthOpts.includes(selectedMonth)) selectedMonth = 'all';
+  const mf = $('monthFilter');
+  if (mf) {
+    mf.innerHTML = '<option value="all">Last 6 Months</option>' +
+      monthOpts.map(mk => '<option value="' + esc(mk) + '">' + esc(formatMonthShort(mk)) + '</option>').join('');
+    mf.value = selectedMonth;
+  }
+  const list = data.history.filter(x => {
+    if (isTxExpired(x, rollingCutoff)) return false;
+    const okTab = filter === 'All' || (filter === 'Added' ? x.mode === 'add' : x.mode === 'expense');
+    if (!okTab) return false;
+    return selectedMonth === 'all' || getMonthKeyFromTx(x) === selectedMonth;
+  });
+  const sumIn = round2(list.reduce((s, x) => x.mode === 'add' ? s + Number(x.amount || 0) : s, 0));
+  const sumOut = round2(list.reduce((s, x) => x.mode === 'expense' ? s + Number(x.amount || 0) : s, 0));
+  if ($('histSumAdded')) $('histSumAdded').textContent = money(sumIn);
+  if ($('histSumSpent')) $('histSumSpent').textContent = money(sumOut);
+  if ($('histSumCount')) $('histSumCount').textContent = String(list.length);
+
+  if (list.length) {
+    let prevMk = null;
+    $('transactions').innerHTML = list.map((x, idx) => {
+      const mk = getMonthKeyFromTx(x);
+      const hdr = (selectedMonth === 'all' && mk !== prevMk)
+        ? '<div class="month-hdr">' + esc(formatMonthHeading(mk)) + '</div>'
+        : '';
+      prevMk = mk;
+      const dotColor = x.mode === 'add' ? '#10b981' : getCategoryColor(x.category);
+      const txKey = esc(x.id || ('idx_' + idx));
+      return hdr + '<article class="tx">' +
+        '<div class="txhead"><span class="tx-title"><span class="cat-dot" style="background:' + dotColor + '"></span><span class="label">' + esc(x.mode === 'add' ? 'Money Added' : x.category) + '</span></span>' +
+        '<span class="' + (x.mode === 'add' ? 'plus' : 'minus') + '">' + (x.mode === 'add' ? '+' : '−') + ' ' + money(x.amount) + '</span></div>' +
+        (x.note ? '<div class="note">' + esc(x.note) + '</div>' : '') +
+        '<div class="tx-foot">' +
+          '<div class="date">◷ ' + esc(x.date) + '</div>' +
+          '<div class="tx-actions">' +
+            '<button type="button" class="tx-act-btn" data-tx-act="edit" data-tx-id="' + txKey + '" aria-label="Edit (PIN required)">✎ Edit</button>' +
+            '<button type="button" class="tx-act-btn del" data-tx-act="delete" data-tx-id="' + txKey + '" aria-label="Delete (PIN required)">🗑 Del</button>' +
+          '</div>' +
+        '</div></article>';
+    }).join('');
+  } else {
+    $('transactions').innerHTML = '<div class="empty">' + (selectedMonth === 'all' ? 'No transactions yet.' : ('No transactions in ' + esc(formatMonthHeading(selectedMonth)) + '.')) + '</div>';
+  }
   renderProfile();
 }
 
@@ -1379,6 +2221,40 @@ async function authRequest(endpoint, email, password) {
   await lookupAccountStatus();
 }
 
+async function exchangeGoogleIdToken(idToken, fallbackEmail, fallbackName) {
+  const res = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=' + FIREBASE_API_KEY, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      postBody: 'id_token=' + encodeURIComponent(idToken) + '&providerId=google.com',
+      requestUri: 'https://gen-lang-client-0180214258.firebaseapp.com',
+      returnIdpCredential: true,
+      returnSecureToken: true
+    })
+  });
+  const json = await res.json();
+  if (!res.ok) {
+    const code = (json && json.error && json.error.message) || 'GOOGLE_AUTH_ERROR';
+    throw new Error(code);
+  }
+  authSession = {
+    uid: json.localId,
+    email: json.email || fallbackEmail || '',
+    idToken: json.idToken,
+    refreshToken: json.refreshToken,
+    expiresAt: Date.now() + (Number(json.expiresIn || 3600) * 1000),
+    emailVerified: Boolean(json.emailVerified !== false)
+  };
+  saveAuth();
+  const displayName = String(json.displayName || fallbackName || '').trim().slice(0, 80);
+  if (displayName && (!data.profile || !String(data.profile.name || '').trim())) {
+    data.profile = Object.assign({}, normalizeProfile(data.profile), { name: displayName });
+    persist();
+    renderProfile();
+  }
+  await lookupAccountStatus();
+}
+
 function makeTxId() {
   return 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
 }
@@ -1439,12 +2315,13 @@ async function createInitialCloudAccount() {
         pinQuestion: strField(pin.pinQuestion || ''),
         pinAnswerHash: strField(pin.pinAnswerHash || ''),
         pinAnswerSalt: strField(pin.pinAnswerSalt || ''),
-        activeDeviceId: strField(deviceId),
-        activeDeviceLabel: strField(DEVICE_LABEL),
-        activeSessionAt: { integerValue: String(Math.floor(Date.now())) },
+        activeDeviceId: strField(''),
+        activeDeviceLabel: strField(''),
+        activeSessionAt: { integerValue: '0' },
         syncVersion: { integerValue: '0' },
         lastTxDeviceId: strField(''),
-        lastTxClientMs: { integerValue: '0' }
+        lastTxClientMs: { integerValue: '0' },
+        customCategories: { arrayValue: { values: normalizeCustomCategories(data.customCategories).slice(0, MAX_CUSTOM_CATEGORIES).map(c => strField(c)) } }
       }
     },
     currentDocument: { exists: false },
@@ -1483,383 +2360,667 @@ async function createInitialCloudAccount() {
   savePendingOps();
 }
 
-async function claimSessionOnCloud() {
-  if (!authSession || !authSession.emailVerified || !isOnline()) return;
-  const uid = authSession.uid;
-  await commitWritesWithStatus([{
-    update: {
-      name: FIRESTORE_DOC_PREFIX + 'users/' + uid,
-      fields: {
-        ownerId: strField(uid),
-        activeDeviceId: strField(deviceId),
-        activeDeviceLabel: strField(DEVICE_LABEL),
-        activeSessionAt: { integerValue: String(Math.floor(Date.now())) }
-      }
-    },
-    updateMask: { fieldPaths: ['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt'] },
-    updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
-  }]);
-}
 
-async function releaseSessionOnCloud() {
-  if (!authSession || !authSession.emailVerified || !isOnline() || sessionBlocked) return;
+// === Google Drive appDataFolder Sync Engine (Private App-Only Folder) ===
+const DRIVE_SYNC_FILENAME = "money_tracker_sync_v1.json";
+const DRIVE_API_BASE = "https://www.googleapis.com/drive/v3";
+const DRIVE_UPLOAD_BASE = "https://www.googleapis.com/upload/drive/v3";
+const DRIVE_DOC_KEY = "moneyTrackerDriveDoc_local";
+const DRIVE_DIRTY_KEY = "moneyTrackerDriveDirty_local";
+const DRIVE_LAST_SYNC_KEY = "moneyTrackerDriveLastSync_local";
+const MAX_PRUNED_IDS = 800;
+
+// Strict security: Google Drive access token lives ONLY in JS memory (never localStorage/sessionStorage).
+let memoryDriveAccessToken = null;
+let memoryDriveTokenExpiresAt = 0;
+let driveSyncState = "offline";
+let driveLastSyncMs = Number(localStorage.getItem(DRIVE_LAST_SYNC_KEY) || 0) || 0;
+let driveDirty = localStorage.getItem(DRIVE_DIRTY_KEY) === "1";
+
+function setDriveAccessToken(token, expiresSec) {
+  if (token && typeof token === "string" && token.trim().length > 10) {
+    memoryDriveAccessToken = token.trim();
+    memoryDriveTokenExpiresAt = Date.now() + Math.max(60, expiresSec || 3300) * 1000;
+  } else {
+    memoryDriveAccessToken = null;
+    memoryDriveTokenExpiresAt = 0;
+  }
+}
+function getDriveAccessToken() {
+  if (!memoryDriveAccessToken) return null;
+  if (memoryDriveTokenExpiresAt > 0 && Date.now() >= memoryDriveTokenExpiresAt) {
+    memoryDriveAccessToken = null;
+    memoryDriveTokenExpiresAt = 0;
+    return null;
+  }
+  return memoryDriveAccessToken;
+}
+function clearDriveAccessToken() {
+  memoryDriveAccessToken = null;
+  memoryDriveTokenExpiresAt = 0;
+  if (hasBridge && typeof window.AndroidBridge.clearDriveToken === "function") {
+    try { window.AndroidBridge.clearDriveToken(); } catch (e) {}
+  }
+}
+function setDriveDirtyFlag(v) {
+  driveDirty = Boolean(v);
   try {
-    const uid = authSession.uid;
-    await commitWritesWithStatus([{
-      update: {
-        name: FIRESTORE_DOC_PREFIX + 'users/' + uid,
-        fields: {
-          ownerId: strField(uid),
-          activeDeviceId: strField(''),
-          activeDeviceLabel: strField(''),
-          activeSessionAt: { integerValue: '0' }
-        }
-      },
-      updateMask: { fieldPaths: ['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt'] },
-      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
-    }]);
+    if (driveDirty) localStorage.setItem(DRIVE_DIRTY_KEY, "1");
+    else localStorage.removeItem(DRIVE_DIRTY_KEY);
   } catch (e) {}
+}
+function saveDriveLastSyncMs(ms) {
+  driveLastSyncMs = ms > 0 ? Math.floor(ms) : 0;
+  try {
+    if (driveLastSyncMs > 0) localStorage.setItem(DRIVE_LAST_SYNC_KEY, String(driveLastSyncMs));
+    else localStorage.removeItem(DRIVE_LAST_SYNC_KEY);
+  } catch (e) {}
+}
+function safeSyncId(raw) {
+  return typeof raw === "string" && /^[a-zA-Z0-9_\-]{3,120}$/.test(raw.trim()) ? raw.trim() : "";
+}
+function createEmptyDriveDoc() {
+  return {
+    schemaVersion: 1,
+    syncRev: 0,
+    updatedAtMs: 0,
+    updatedByDevice: deviceId,
+    anchor: { income: 0, spent: 0, updatedMs: 0, deviceId },
+    prunedTxIds: [],
+    transactions: {},
+    notes: {},
+    categories: {},
+    profile: { name: "", contact: "", updatedMs: 0, deviceId },
+    pinLock: { pinEnabled: false, pinHash: "", pinSalt: "", pinLength: 0, pinQuestion: "", pinAnswerHash: "", pinAnswerSalt: "", updatedMs: 0, deviceId }
+  };
+}
+function sanitizeDriveDoc(raw) {
+  if (!raw || typeof raw !== "object") return createEmptyDriveDoc();
+  const base = createEmptyDriveDoc();
+  base.syncRev = Math.max(0, Math.floor(Number(raw.syncRev) || 0));
+  base.updatedAtMs = Math.max(0, Math.floor(Number(raw.updatedAtMs) || 0));
+  base.updatedByDevice = String(raw.updatedByDevice || deviceId).slice(0, 80);
+  if (raw.anchor && typeof raw.anchor === "object") {
+    base.anchor = {
+      income: clampBalance(Number(raw.anchor.income || 0)),
+      spent: clampBalance(Number(raw.anchor.spent || 0)),
+      updatedMs: Math.max(0, Math.floor(Number(raw.anchor.updatedMs) || 0)),
+      deviceId: String(raw.anchor.deviceId || "").slice(0, 80)
+    };
+  }
+  const pSet = new Set();
+  if (Array.isArray(raw.prunedTxIds)) {
+    for (const x of raw.prunedTxIds) {
+      const id = safeSyncId(x);
+      if (id && !pSet.has(id)) {
+        pSet.add(id);
+        base.prunedTxIds.push(id);
+        if (base.prunedTxIds.length >= MAX_PRUNED_IDS) break;
+      }
+    }
+  }
+  if (raw.transactions && typeof raw.transactions === "object") {
+    for (const k of Object.keys(raw.transactions)) {
+      const id = safeSyncId(k);
+      const t = raw.transactions[k];
+      if (!id || !t || typeof t !== "object") continue;
+      const delMs = Math.max(0, Math.floor(Number(t.deletedAtMs) || 0));
+      const amt = round2(Number(t.amount || 0));
+      if (!delMs && (!Number.isFinite(amt) || amt <= 0 || amt > 1000000000)) continue;
+      const mode = t.mode === "add" ? "add" : "expense";
+      base.transactions[id] = {
+        id, mode,
+        amount: delMs ? Math.max(0, Math.min(amt, 1000000000)) : amt,
+        category: mode === "expense" ? String(t.category || "").slice(0, 60) : "",
+        note: String(t.note || "").slice(0, 500),
+        date: String(t.date || "").slice(0, 60),
+        createdAtMs: Math.max(0, Math.floor(Number(t.createdAtMs) || 0)),
+        updatedMs: Math.max(0, Math.floor(Number(t.updatedMs || t.createdAtMs) || 0)),
+        deviceId: String(t.deviceId || "").slice(0, 80)
+      };
+      if (delMs > 0) base.transactions[id].deletedAtMs = delMs;
+    }
+  }
+  if (raw.notes && typeof raw.notes === "object") {
+    for (const k of Object.keys(raw.notes)) {
+      const id = safeSyncId(k);
+      const n = raw.notes[k];
+      if (!id || !n || typeof n !== "object") continue;
+      const delMs = Math.max(0, Math.floor(Number(n.deletedAtMs) || 0));
+      base.notes[id] = {
+        id,
+        title: String(n.title || "Untitled Note").slice(0, 120),
+        body: String(n.body || "").slice(0, 5000),
+        updatedAt: String(n.updatedAt || "").slice(0, 60),
+        updatedMs: Math.max(0, Math.floor(Number(n.updatedMs) || 0)),
+        deviceId: String(n.deviceId || "").slice(0, 80)
+      };
+      if (delMs > 0) base.notes[id].deletedAtMs = delMs;
+    }
+  }
+  if (raw.categories && typeof raw.categories === "object") {
+    for (const k of Object.keys(raw.categories)) {
+      const c = raw.categories[k];
+      if (!c || typeof c !== "object") continue;
+      const name = String(c.name || k).replace(/\s+/g, " ").trim().slice(0, MAX_CATEGORY_LEN);
+      if (!name) continue;
+      const delMs = Math.max(0, Math.floor(Number(c.deletedAtMs) || 0));
+      const key = name.toLowerCase();
+      base.categories[key] = {
+        name,
+        addedMs: Math.max(0, Math.floor(Number(c.addedMs || c.updatedMs) || 0)),
+        updatedMs: Math.max(0, Math.floor(Number(c.updatedMs) || 0)),
+        deviceId: String(c.deviceId || "").slice(0, 80)
+      };
+      if (delMs > 0) base.categories[key].deletedAtMs = delMs;
+    }
+  }
+  if (raw.profile && typeof raw.profile === "object") {
+    base.profile = {
+      name: String(raw.profile.name || "").trim().slice(0, 80),
+      contact: String(raw.profile.contact || "").trim().slice(0, 120),
+      updatedMs: Math.max(0, Math.floor(Number(raw.profile.updatedMs) || 0)),
+      deviceId: String(raw.profile.deviceId || "").slice(0, 80)
+    };
+  }
+  if (raw.pinLock && typeof raw.pinLock === "object") {
+    const np = normalizePin(raw.pinLock);
+    base.pinLock = Object.assign({}, np, {
+      updatedMs: Math.max(0, Math.floor(Number(raw.pinLock.updatedMs) || 0)),
+      deviceId: String(raw.pinLock.deviceId || "").slice(0, 80)
+    });
+  }
+  return base;
+}
+function loadLocalDriveDoc() {
+  try {
+    const raw = localStorage.getItem(DRIVE_DOC_KEY);
+    if (raw) return sanitizeDriveDoc(JSON.parse(raw));
+  } catch (e) {}
+  return buildDriveDocFromCurrentData();
+}
+function saveLocalDriveDoc(doc) {
+  try { localStorage.setItem(DRIVE_DOC_KEY, JSON.stringify(doc)); } catch (e) {}
+}
+function buildDriveDocFromCurrentData() {
+  const doc = createEmptyDriveDoc();
+  const now = Date.now();
+  let hAdd = 0, hSpent = 0;
+  for (const item of (data.history || [])) {
+    const amt = round2(Number(item.amount || 0));
+    if (!Number.isFinite(amt) || amt <= 0) continue;
+    const id = safeSyncId(item.id) || makeTxId();
+    const mode = item.mode === "add" ? "add" : "expense";
+    if (mode === "add") hAdd = round2(hAdd + amt); else hSpent = round2(hSpent + amt);
+    const ts = Number(item.createdAtMs) || now;
+    doc.transactions[id] = {
+      id, mode, amount: amt,
+      category: mode === "expense" ? String(item.category || "").slice(0, 60) : "",
+      note: String(item.note || "").slice(0, 500),
+      date: String(item.date || "").slice(0, 60),
+      createdAtMs: ts, updatedMs: ts, deviceId
+    };
+  }
+  const aInc = Math.max(0, round2(Number(data.income || 0) - hAdd));
+  const aSpent = Math.max(0, round2(Number(data.spent || 0) - hSpent));
+  doc.anchor = { income: clampBalance(aInc), spent: clampBalance(aSpent), updatedMs: (aInc > 0 || aSpent > 0) ? now : 0, deviceId };
+  for (const n of normalizeNotes(data.notes)) {
+    const id = safeSyncId(n.id);
+    if (!id) continue;
+    doc.notes[id] = { id, title: n.title, body: n.body, updatedAt: n.updatedAt, updatedMs: n.updatedMs || now, deviceId };
+  }
+  for (const c of normalizeCustomCategories(data.customCategories)) {
+    doc.categories[c.toLowerCase()] = { name: c, addedMs: now, updatedMs: now, deviceId };
+  }
+  const p = normalizeProfile(data.profile);
+  doc.profile = { name: p.name, contact: p.contact, updatedMs: (p.name || p.contact) ? now : 0, deviceId };
+  const pin = normalizePin(data.pinLock);
+  doc.pinLock = Object.assign({}, pin, { updatedMs: (pin.pinEnabled || pin.pinQuestion) ? now : 0, deviceId });
+  return doc;
+}
+let localDriveDoc = loadLocalDriveDoc();
+
+function recTs(r) { return Math.max(r.updatedMs || 0, r.deletedAtMs || 0); }
+function pickRec(a, b) {
+  const ta = recTs(a), tb = recTs(b);
+  if (tb > ta) return b;
+  if (ta > tb) return a;
+  if ((b.deletedAtMs || 0) > (a.deletedAtMs || 0)) return b;
+  if ((a.deletedAtMs || 0) > (b.deletedAtMs || 0)) return a;
+  return (b.deviceId || "") >= (a.deviceId || "") ? b : a;
+}
+function mergeDriveDocs(localD, remoteD) {
+  const anchor = remoteD.anchor.updatedMs > localD.anchor.updatedMs ? remoteD.anchor
+    : localD.anchor.updatedMs > remoteD.anchor.updatedMs ? localD.anchor
+    : (remoteD.anchor.deviceId >= localD.anchor.deviceId ? remoteD.anchor : localD.anchor);
+  const pSet = new Set([].concat(remoteD.prunedTxIds || [], localD.prunedTxIds || []));
+  const prunedTxIds = Array.from(pSet).slice(-MAX_PRUNED_IDS);
+
+  const transactions = {};
+  const txKeys = new Set([].concat(Object.keys(remoteD.transactions || {}), Object.keys(localD.transactions || {})));
+  txKeys.forEach(id => {
+    if (pSet.has(id)) return;
+    const l = localD.transactions[id], r = remoteD.transactions[id];
+    transactions[id] = (l && r) ? Object.assign({}, pickRec(l, r)) : Object.assign({}, r || l);
+  });
+
+  const notes = {};
+  const nKeys = new Set([].concat(Object.keys(remoteD.notes || {}), Object.keys(localD.notes || {})));
+  nKeys.forEach(id => {
+    const l = localD.notes[id], r = remoteD.notes[id];
+    notes[id] = (l && r) ? Object.assign({}, pickRec(l, r)) : Object.assign({}, r || l);
+  });
+
+  const categories = {};
+  const cKeys = new Set([].concat(Object.keys(remoteD.categories || {}), Object.keys(localD.categories || {})));
+  cKeys.forEach(k => {
+    const l = localD.categories[k], r = remoteD.categories[k];
+    categories[k] = (l && r) ? Object.assign({}, pickRec(l, r)) : Object.assign({}, r || l);
+  });
+
+  const profile = remoteD.profile.updatedMs > localD.profile.updatedMs ? remoteD.profile
+    : localD.profile.updatedMs > remoteD.profile.updatedMs ? localD.profile
+    : (remoteD.profile.deviceId >= localD.profile.deviceId ? remoteD.profile : localD.profile);
+
+  const pinLock = remoteD.pinLock.updatedMs > localD.pinLock.updatedMs ? remoteD.pinLock
+    : localD.pinLock.updatedMs > remoteD.pinLock.updatedMs ? localD.pinLock
+    : (remoteD.pinLock.deviceId >= localD.pinLock.deviceId ? remoteD.pinLock : localD.pinLock);
+
+  return {
+    schemaVersion: 1,
+    syncRev: Math.max(localD.syncRev || 0, remoteD.syncRev || 0),
+    updatedAtMs: Math.max(localD.updatedAtMs || 0, remoteD.updatedAtMs || 0, Date.now()),
+    updatedByDevice: deviceId,
+    anchor: Object.assign({}, anchor),
+    prunedTxIds, transactions, notes, categories,
+    profile: Object.assign({}, profile),
+    pinLock: Object.assign({}, pinLock)
+  };
+}
+function foldExpiredIntoDriveDoc(doc) {
+  const cutoff = getRollingSixMonthCutoff();
+  const pSet = new Set(doc.prunedTxIds || []);
+  let aDelta = 0, sDelta = 0;
+  const newly = [];
+  const nextTx = {};
+  for (const id of Object.keys(doc.transactions || {})) {
+    if (pSet.has(id)) continue;
+    const t = doc.transactions[id];
+    if (t.deletedAtMs) {
+      if (Date.now() - t.deletedAtMs > 45 * 24 * 60 * 60 * 1000) { newly.push(id); continue; }
+      nextTx[id] = t;
+      continue;
+    }
+    if (isTxExpired(t, cutoff)) {
+      if (t.mode === "add") aDelta = round2(aDelta + t.amount);
+      else sDelta = round2(sDelta + t.amount);
+      newly.push(id);
+    } else {
+      nextTx[id] = t;
+    }
+  }
+  if (!newly.length) return { doc, count: 0 };
+  doc.anchor = {
+    income: clampBalance(round2(doc.anchor.income + aDelta)),
+    spent: clampBalance(round2(doc.anchor.spent + sDelta)),
+    updatedMs: Date.now(),
+    deviceId
+  };
+  doc.prunedTxIds = [].concat(doc.prunedTxIds || [], newly).slice(-MAX_PRUNED_IDS);
+  doc.transactions = nextTx;
+  return { doc, count: newly.length };
+}
+function applyDriveDocToApp(doc) {
+  const cutoff = getRollingSixMonthCutoff();
+  const pSet = new Set(doc.prunedTxIds || []);
+  let inc = clampBalance(doc.anchor.income);
+  let sp = clampBalance(doc.anchor.spent);
+  const hist = [];
+  for (const id of Object.keys(doc.transactions || {})) {
+    const t = doc.transactions[id];
+    if (!t || t.deletedAtMs || pSet.has(id)) continue;
+    if (t.mode === "add") inc = round2(inc + t.amount);
+    else sp = round2(sp + t.amount);
+    if (!isTxExpired(t, cutoff)) {
+      hist.push({
+        id: t.id, mode: t.mode, amount: t.amount,
+        category: t.mode === "expense" && t.category ? t.category : undefined,
+        note: t.note, date: t.date, createdAtMs: t.createdAtMs
+      });
+    }
+  }
+  hist.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  const nextNotes = Object.keys(doc.notes || {})
+    .map(k => doc.notes[k])
+    .filter(n => n && !n.deletedAtMs)
+    .sort((a, b) => (b.updatedMs || 0) - (a.updatedMs || 0))
+    .map(n => ({ id: n.id, title: n.title, body: n.body, updatedAt: n.updatedAt || timestamp(), updatedMs: n.updatedMs || 0 }));
+  const nextCats = normalizeCustomCategories(
+    Object.keys(doc.categories || {})
+      .map(k => doc.categories[k])
+      .filter(c => c && !c.deletedAtMs && c.name)
+      .sort((a, b) => (a.addedMs || 0) - (b.addedMs || 0))
+      .map(c => c.name)
+  ).slice(0, MAX_CUSTOM_CATEGORIES);
+  const localPhoto = safePhoto(data.profile && data.profile.photo);
+  data = {
+    balance: clampBalance(round2(inc - sp)),
+    income: clampBalance(inc),
+    spent: clampBalance(sp),
+    history: hist,
+    notes: nextNotes,
+    customCategories: nextCats,
+    profile: {
+      name: doc.profile.name || (data.profile && data.profile.name) || "",
+      contact: doc.profile.contact || (data.profile && data.profile.contact) || "",
+      photo: localPhoto
+    },
+    pinLock: normalizePin(doc.pinLock)
+  };
+  persist();
+  refreshCategorySelects(editingTx && editingTx.mode === "expense" ? parseStoredCategory(editingTx.category).mainCategory : "");
+  updateNotesBadge();
+  if (!$("notesOverlay").classList.contains("hidden") && !$("notesListPane").classList.contains("hidden")) {
+    renderNotesList();
+  }
+  if (isPinActive() && pinScope.lockApp && !unlockedThisSession) showLockOverlay();
+}
+function absorbPendingOpsIntoDriveDoc() {
+  if (!pendingOps || !pendingOps.length) return;
+  const now = Date.now();
+  for (const op of pendingOps) {
+    const kind = op.opType || "create";
+    const targetId = safeSyncId(op.txId || op.id);
+    if (!targetId) continue;
+    if (kind === "create") {
+      if (!localDriveDoc.transactions[targetId]) {
+        localDriveDoc.transactions[targetId] = {
+          id: targetId, mode: op.mode === "add" ? "add" : "expense",
+          amount: round2(Number(op.amount || 0)),
+          category: op.mode === "expense" ? String(op.category || "").slice(0, 60) : "",
+          note: String(op.note || "").slice(0, 500),
+          date: String(op.dateLabel || timestamp()).slice(0, 60),
+          createdAtMs: op.clientCreatedAtMs || now,
+          updatedMs: op.clientCreatedAtMs || now,
+          deviceId: op.deviceId || deviceId
+        };
+      }
+    } else if (kind === "edit") {
+      const prev = localDriveDoc.transactions[targetId];
+      localDriveDoc.transactions[targetId] = {
+        id: targetId, mode: prev ? prev.mode : (op.mode === "add" ? "add" : "expense"),
+        amount: round2(Number(op.amount || 0)),
+        category: (prev ? prev.mode : op.mode) === "expense" ? String(op.category || "").slice(0, 60) : "",
+        note: String(op.note || "").slice(0, 500),
+        date: String(op.dateLabel || timestamp()).slice(0, 60),
+        createdAtMs: (prev && prev.createdAtMs) || op.clientCreatedAtMs || now,
+        updatedMs: op.clientCreatedAtMs || now,
+        deviceId: op.deviceId || deviceId
+      };
+    } else if (kind === "delete") {
+      const prev = localDriveDoc.transactions[targetId];
+      localDriveDoc.transactions[targetId] = {
+        id: targetId, mode: (prev && prev.mode) || op.mode || "expense",
+        amount: (prev && prev.amount) || 0,
+        category: (prev && prev.category) || "",
+        note: "", date: op.dateLabel || timestamp(),
+        createdAtMs: (prev && prev.createdAtMs) || now,
+        updatedMs: op.clientCreatedAtMs || now,
+        deviceId: op.deviceId || deviceId,
+        deletedAtMs: op.clientCreatedAtMs || now
+      };
+    }
+  }
+  saveLocalDriveDoc(localDriveDoc);
+  setDriveDirtyFlag(true);
+}
+function hasDriveLocalAdditions(merged, remote) {
+  if (merged.anchor.updatedMs > remote.anchor.updatedMs) return true;
+  if (merged.prunedTxIds.length > remote.prunedTxIds.length) return true;
+  if (merged.profile.updatedMs > remote.profile.updatedMs) return true;
+  if (merged.pinLock.updatedMs > remote.pinLock.updatedMs) return true;
+  for (const id of Object.keys(merged.transactions)) {
+    const r = remote.transactions[id];
+    if (!r || recTs(merged.transactions[id]) > recTs(r)) return true;
+  }
+  for (const id of Object.keys(merged.notes)) {
+    const r = remote.notes[id];
+    if (!r || recTs(merged.notes[id]) > recTs(r)) return true;
+  }
+  for (const k of Object.keys(merged.categories)) {
+    const r = remote.categories[k];
+    if (!r || recTs(merged.categories[k]) > recTs(r)) return true;
+  }
+  return false;
+}
+async function driveApiFetch(url, opts, token) {
+  const headers = Object.assign({}, (opts && opts.headers) || {}, { Authorization: "Bearer " + token });
+  const res = await fetch(url, Object.assign({}, opts, { headers }));
+  if (res.status === 401) {
+    clearDriveAccessToken();
+    driveSyncState = "needs_reconnect";
+    const err = new Error("Google Drive session expired. Tap Connect Drive.");
+    err.isDriveAuth = true;
+    throw err;
+  }
+  return res;
+}
+async function driveFindFile(token) {
+  const q = encodeURIComponent("name='" + DRIVE_SYNC_FILENAME + "' and trashed=false");
+  const fields = encodeURIComponent("files(id,name,headRevisionId,modifiedTime,appProperties)");
+  const res = await driveApiFetch(DRIVE_API_BASE + "/files?spaces=appDataFolder&q=" + q + "&fields=" + fields + "&orderBy=modifiedTime%20desc&pageSize=5", { method: "GET" }, token);
+  if (!res.ok) throw new Error("Drive search failed (" + res.status + ")");
+  const json = await res.json();
+  if (!json.files || !json.files.length || !json.files[0].id) return null;
+  const f = json.files[0];
+  return {
+    id: f.id, headRevisionId: f.headRevisionId || "",
+    syncRev: Math.max(0, Math.floor(Number((f.appProperties && f.appProperties.syncRev) || 0)))
+  };
+}
+async function driveDownloadFile(token, fileId) {
+  const res = await driveApiFetch(DRIVE_API_BASE + "/files/" + encodeURIComponent(fileId) + "?alt=media", { method: "GET" }, token);
+  if (!res.ok) throw new Error("Drive download failed (" + res.status + ")");
+  const text = await res.text();
+  return text.trim() ? sanitizeDriveDoc(JSON.parse(text)) : createEmptyDriveDoc();
+}
+async function driveUploadFile(token, meta, doc) {
+  const nextDoc = Object.assign({}, doc, {
+    schemaVersion: 1,
+    syncRev: Math.max(meta ? meta.syncRev : 0, doc.syncRev || 0) + 1,
+    updatedAtMs: Date.now()
+  });
+  const boundary = "mt_drive_" + Math.random().toString(36).slice(2, 12);
+  const metaObj = meta
+    ? { name: DRIVE_SYNC_FILENAME, appProperties: { schema: "1", syncRev: String(nextDoc.syncRev) } }
+    : { name: DRIVE_SYNC_FILENAME, parents: ["appDataFolder"], mimeType: "application/json", appProperties: { schema: "1", syncRev: String(nextDoc.syncRev) } };
+  const body = "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + JSON.stringify(metaObj) +
+    "\r\n--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + JSON.stringify(nextDoc) +
+    "\r\n--" + boundary + "--";
+  const fields = encodeURIComponent("id,name,headRevisionId,appProperties");
+  const url = meta
+    ? DRIVE_UPLOAD_BASE + "/files/" + encodeURIComponent(meta.id) + "?uploadType=multipart&fields=" + fields
+    : DRIVE_UPLOAD_BASE + "/files?uploadType=multipart&fields=" + fields;
+  const res = await driveApiFetch(url, {
+    method: meta ? "PATCH" : "POST",
+    headers: { "Content-Type": "multipart/related; boundary=" + boundary },
+    body
+  }, token);
+  if (!res.ok) throw new Error("Drive upload failed (" + res.status + ")");
+  const out = await res.json();
+  return { id: out.id || (meta && meta.id) || "", syncRev: nextDoc.syncRev, headRevisionId: out.headRevisionId || "" };
 }
 
 async function flushPendingQueue(manualTrigger) {
-  if (!authSession || !authSession.emailVerified) return;
-  if (!isOnline()) {
-    if (manualTrigger) notify('Offline — saved entries will auto-sync when online.');
-    return;
-  }
-  if (sessionBlocked || flushInFlight) return;
-  if (!pendingOps.length) return;
-  flushInFlight = true;
-  renderCloudUI();
-
-  let syncedCount = 0;
-  let conflictDropped = 0;
-  let insufficientDropped = 0;
-
-  try {
-    const token = await ensureIdToken();
-    const uid = authSession.uid;
-
-    while (pendingOps.length > 0 && isOnline() && !sessionBlocked) {
-      const op = pendingOps[0];
-      let committed = false;
-
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const userRes = await fetch(FIRESTORE_BASE + '/users/' + uid, {
-          headers: { Authorization: 'Bearer ' + token }
-        });
-        if (!userRes.ok) throw new Error('Could not read cloud state');
-        const userDoc = await userRes.json();
-        const f = userDoc.fields || {};
-        const updateTime = userDoc.updateTime;
-
-        const activeDev = readFirestoreStr(f.activeDeviceId);
-        if (activeDev && activeDev !== deviceId) {
-          setSessionBlockedState(true, readFirestoreStr(f.activeDeviceLabel));
-          return { syncedCount, conflictDropped, insufficientDropped, blocked: true };
-        }
-
-        const cloudVersion = Math.max(0, Math.floor(readFirestoreNum(f.syncVersion)));
-        const cloudLastDev = readFirestoreStr(f.lastTxDeviceId);
-
-        // Exact-once idempotency check
-        const txCheck = await fetch(FIRESTORE_BASE + '/users/' + uid + '/transactions/' + op.id, {
-          headers: { Authorization: 'Bearer ' + token }
-        });
-        if (txCheck.ok) {
-          syncMeta.syncVersion = cloudVersion;
-          saveSyncMeta();
-          pendingOps.shift();
-          savePendingOps();
-          committed = true;
-          break;
-        }
-
-        // First-Entry-Wins check
-        if (syncMeta.firstWinsMode && cloudVersion !== op.baseVersion && cloudLastDev !== deviceId) {
-          syncMeta.syncVersion = cloudVersion;
-          saveSyncMeta();
-          const staleBase = op.baseVersion;
-          const beforeLen = pendingOps.length;
-          pendingOps = pendingOps.filter(item => item.baseVersion !== staleBase);
-          conflictDropped += (beforeLen - pendingOps.length);
-          savePendingOps();
-          committed = true;
-          break;
-        }
-
-        const curBalance = clampBalance(readFirestoreNum(f.balance));
-        const curIncome = clampBalance(readFirestoreNum(f.income));
-        const curSpent = clampBalance(readFirestoreNum(f.spent));
-        let nextBalance = curBalance;
-        let nextIncome = curIncome;
-        let nextSpent = curSpent;
-        if (op.mode === 'add') {
-          nextBalance = clampBalance(round2(curBalance + op.amount));
-          nextIncome = clampBalance(round2(curIncome + op.amount));
-        } else {
-          if (op.amount > curBalance) {
-            syncMeta.syncVersion = cloudVersion;
-            saveSyncMeta();
-            pendingOps.shift();
-            savePendingOps();
-            insufficientDropped++;
-            committed = true;
-            break;
-          }
-          nextBalance = clampBalance(round2(curBalance - op.amount));
-          nextSpent = clampBalance(round2(curSpent + op.amount));
-        }
-
-        const nextVersion = cloudVersion + 1;
-        const userWrite = {
-          update: {
-            name: FIRESTORE_DOC_PREFIX + 'users/' + uid,
-            fields: {
-              ownerId: strField(uid),
-              balance: numField(nextBalance),
-              income: numField(nextIncome),
-              spent: numField(nextSpent),
-              syncVersion: { integerValue: String(nextVersion) },
-              lastTxDeviceId: strField(deviceId),
-              lastTxClientMs: { integerValue: String(Math.floor(op.clientCreatedAtMs || Date.now())) }
-            }
-          },
-          updateMask: { fieldPaths: ['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs'] },
-          updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
-        };
-        if (updateTime) {
-          userWrite.currentDocument = { updateTime: updateTime };
-        }
-        const txWrite = {
-          update: {
-            name: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/transactions/' + op.id,
-            fields: {
-              ownerId: strField(uid),
-              mode: strField(op.mode),
-              amount: numField(round2(op.amount)),
-              category: strField(op.mode === 'expense' ? String(op.category || '').slice(0, 60) : ''),
-              note: strField(String(op.note || '').slice(0, 500)),
-              dateLabel: strField(String(op.dateLabel || '').slice(0, 60))
-            }
-          },
-          currentDocument: { exists: false },
-          updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }]
-        };
-
-        try {
-          await commitWritesWithStatus([userWrite, txWrite]);
-          const oldBase = op.baseVersion;
-          syncMeta.syncVersion = nextVersion;
-          saveSyncMeta();
-          pendingOps = pendingOps.slice(1).map(item =>
-            item.baseVersion === oldBase ? Object.assign({}, item, { baseVersion: nextVersion }) : item
-          );
-          savePendingOps();
-          syncedCount++;
-          committed = true;
-          break;
-        } catch (err) {
-          if ((err.status === 400 || err.status === 409 || err.status === 412) && attempt < 2) {
-            continue;
-          }
-          throw err;
-        }
-      }
-      if (!committed) break;
-    }
-
-    if (conflictDropped > 0) {
-      notify('Another phone saved first — kept the first entry.');
-    } else if (insufficientDropped > 0) {
-      notify('Skipped an offline expense exceeding synced balance.');
-    } else if (syncedCount > 0 && manualTrigger) {
-      notify('Synced ' + syncedCount + ' offline ' + (syncedCount === 1 ? 'entry.' : 'entries.'));
-    }
-    return { syncedCount, conflictDropped, insufficientDropped, blocked: sessionBlocked };
-  } catch (err) {
-    if (manualTrigger) notify('Could not sync yet — will retry when online.');
-    return { syncedCount, conflictDropped, insufficientDropped, error: true, blocked: sessionBlocked };
-  } finally {
-    flushInFlight = false;
-    renderCloudUI();
-  }
+  absorbPendingOpsIntoDriveDoc();
+  await syncFromCloud(Boolean(manualTrigger));
+  return { syncedCount: 0, conflictDropped: 0, insufficientDropped: 0, blocked: false };
 }
 
-async function syncFromCloud() {
-  if (!authSession) return;
+async function pushCustomCategoryChange(action, catName) {
+  const cleaned = String(catName || "").replace(/\s+/g, " ").trim().slice(0, MAX_CATEGORY_LEN);
+  if (!cleaned) return;
+  const key = cleaned.toLowerCase();
+  const now = Date.now();
+  const prev = localDriveDoc.categories[key];
+  localDriveDoc.categories[key] = action === "add"
+    ? { name: cleaned, addedMs: (prev && !prev.deletedAtMs) ? prev.addedMs : now, updatedMs: now, deviceId }
+    : { name: (prev && prev.name) || cleaned, addedMs: (prev && prev.addedMs) || now, updatedMs: now, deviceId, deletedAtMs: now };
+  saveLocalDriveDoc(localDriveDoc);
+  setDriveDirtyFlag(true);
+  if (authSession && isOnline() && getDriveAccessToken()) { syncFromCloud(false).catch(() => {}); }
+}
+
+async function pushNoteToCloud(noteObj) {
+  if (!noteObj || !noteObj.id) return;
+  const id = safeSyncId(noteObj.id);
+  if (!id) return;
+  const now = Date.now();
+  localDriveDoc.notes[id] = {
+    id, title: String(noteObj.title || "Untitled Note").slice(0, 120),
+    body: String(noteObj.body || "").slice(0, 5000),
+    updatedAt: String(noteObj.updatedAt || timestamp()).slice(0, 60),
+    updatedMs: noteObj.updatedMs || now, deviceId
+  };
+  saveLocalDriveDoc(localDriveDoc);
+  setDriveDirtyFlag(true);
+  if (authSession && isOnline() && getDriveAccessToken()) { syncFromCloud(false).catch(() => {}); }
+}
+
+async function deleteNoteFromCloud(noteId) {
+  const id = safeSyncId(noteId);
+  if (!id) return;
+  const now = Date.now();
+  const prev = localDriveDoc.notes[id];
+  localDriveDoc.notes[id] = {
+    id, title: (prev && prev.title) || "Deleted Note", body: "",
+    updatedAt: timestamp().slice(0, 60), updatedMs: now, deviceId, deletedAtMs: now
+  };
+  saveLocalDriveDoc(localDriveDoc);
+  setDriveDirtyFlag(true);
+  if (authSession && isOnline() && getDriveAccessToken()) { syncFromCloud(false).catch(() => {}); }
+}
+
+async function syncFromCloud(forcePull) {
+  absorbPendingOpsIntoDriveDoc();
   if (!isOnline()) {
-    $('cloudSyncMsg').textContent = pendingOps.length ? ('Offline — ' + pendingOps.length + ' waiting to auto-sync') : 'Offline cache active';
+    driveSyncState = "offline";
+    $("cloudSyncMsg").textContent = driveDirty ? "Offline — pending changes will auto-sync to Drive" : "Offline — auto-syncs to Drive when online";
     renderCloudUI();
     return;
   }
-  $('cloudError').textContent = '';
-  $('cloudSyncMsg').textContent = 'Syncing...';
+  const token = getDriveAccessToken();
+  if (!token) {
+    driveSyncState = "needs_reconnect";
+    trySilentDriveAuth();
+    $("cloudSyncMsg").textContent = driveDirty
+      ? "Pending changes saved offline — tap Connect Drive to upload"
+      : "Tap Connect Drive to enable Google Drive sync";
+    renderCloudUI();
+    return;
+  }
+  if (syncInFlight) {
+    syncQueued = true;
+    if (forcePull) syncQueuedForce = true;
+    return;
+  }
+  syncInFlight = true;
+  driveSyncState = "syncing";
+  lastAutoSyncAt = Date.now();
+  if (forcePull) { $("cloudError").textContent = ""; $("cloudSyncMsg").textContent = "Syncing with Google Drive..."; }
+  renderCloudUI();
+
   try {
-    const token = await ensureIdToken();
-    const uid = authSession.uid;
-    const userRes = await fetch(FIRESTORE_BASE + '/users/' + uid, {
-      headers: { Authorization: 'Bearer ' + token }
-    });
-    if (userRes.status === 404) {
-      if (!authSession.emailVerified) {
-        $('cloudSyncMsg').textContent = 'Verify email to create cloud backup.';
-        return;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const meta = await driveFindFile(token);
+      if (!meta) {
+        const folded = foldExpiredIntoDriveDoc(localDriveDoc);
+        const uploaded = await driveUploadFile(token, null, folded.doc);
+        localDriveDoc = Object.assign({}, folded.doc, { syncRev: uploaded.syncRev });
+        break;
       }
-      await createInitialCloudAccount();
-      setSessionBlockedState(false, '');
-      $('cloudSyncMsg').textContent = 'Synced live to cloud';
-      render();
-      return;
-    }
-    if (!userRes.ok) throw new Error('Could not load cloud profile (' + userRes.status + ')');
-    const userDoc = await userRes.json();
-    const f = userDoc.fields || {};
-
-    const activeDev = readFirestoreStr(f.activeDeviceId);
-    const activeLabel = readFirestoreStr(f.activeDeviceLabel);
-    if (activeDev && activeDev !== deviceId) {
-      setSessionBlockedState(true, activeLabel || 'another phone');
-      renderCloudUI();
-      return;
-    }
-    setSessionBlockedState(false, '');
-    if (!activeDev && authSession.emailVerified) {
-      try { await claimSessionOnCloud(); } catch (e) {}
+      const remoteDoc = await driveDownloadFile(token, meta.id);
+      const merged0 = mergeDriveDocs(localDriveDoc, remoteDoc);
+      const folded = foldExpiredIntoDriveDoc(merged0);
+      const merged = folded.doc;
+      const shouldUpload = driveDirty || folded.count > 0 || hasDriveLocalAdditions(merged, remoteDoc);
+      if (!shouldUpload) {
+        localDriveDoc = Object.assign({}, merged, { syncRev: Math.max(merged.syncRev || 0, meta.syncRev || 0) });
+        break;
+      }
+      const checkMeta = await driveFindFile(token);
+      if (checkMeta && meta.headRevisionId && checkMeta.headRevisionId && checkMeta.headRevisionId !== meta.headRevisionId) {
+        if (attempt < 2) continue;
+        throw new Error("Drive updated concurrently. Retrying...");
+      }
+      const saved = await driveUploadFile(token, checkMeta || meta, merged);
+      localDriveDoc = Object.assign({}, merged, { syncRev: saved.syncRev });
+      break;
     }
 
-    syncMeta.syncVersion = Math.max(0, Math.floor(readFirestoreNum(f.syncVersion)));
+    saveLocalDriveDoc(localDriveDoc);
+    setDriveDirtyFlag(false);
+    pendingOps = [];
+    savePendingOps();
+    syncMeta.syncVersion = localDriveDoc.syncRev || 0;
     saveSyncMeta();
-
-    // Flush any queued offline entries before pulling final snapshot
-    if (pendingOps.length > 0 && authSession.emailVerified) {
-      await flushPendingQueue(false);
-    }
-
-    const latestUserRes = pendingOps.length === 0 ? await fetch(FIRESTORE_BASE + '/users/' + uid, {
-      headers: { Authorization: 'Bearer ' + token }
-    }) : null;
-    const effF = (latestUserRes && latestUserRes.ok) ? ((await latestUserRes.json()).fields || f) : f;
-    syncMeta.syncVersion = Math.max(0, Math.floor(readFirestoreNum(effF.syncVersion)));
-    saveSyncMeta();
-
-    const remotePin = normalizePin({
-      pinEnabled: Boolean(effF.pinEnabled && effF.pinEnabled.booleanValue),
-      pinHash: readFirestoreStr(effF.pinHash),
-      pinSalt: readFirestoreStr(effF.pinSalt),
-      pinLength: readFirestoreNum(effF.pinLength),
-      pinQuestion: readFirestoreStr(effF.pinQuestion),
-      pinAnswerHash: readFirestoreStr(effF.pinAnswerHash),
-      pinAnswerSalt: readFirestoreStr(effF.pinAnswerSalt)
-    });
-    const localPhoto = safePhoto(data.profile && data.profile.photo);
-
-    const qRes = await fetch(FIRESTORE_BASE + '/users/' + uid + ':runQuery', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({
-        structuredQuery: {
-          from: [{ collectionId: 'transactions' }],
-          where: { fieldFilter: { field: { fieldPath: 'ownerId' }, op: 'EQUAL', value: { stringValue: uid } } },
-          limit: 200
-        }
-      })
-    });
-    if (!qRes.ok) throw new Error('Could not load transactions (' + qRes.status + ')');
-    const qRows = await qRes.json();
-    const items = [];
-    for (const row of qRows) {
-      if (!row.document || !row.document.fields) continue;
-      const parts = String(row.document.name || '').split('/');
-      const docId = parts[parts.length - 1] || '';
-      const tf = row.document.fields;
-      const tsStr = tf.createdAt && tf.createdAt.timestampValue ? tf.createdAt.timestampValue : '';
-      items.push({
-        id: docId,
-        mode: readFirestoreStr(tf.mode) === 'add' ? 'add' : 'expense',
-        amount: round2(readFirestoreNum(tf.amount)),
-        category: readFirestoreStr(tf.category) || undefined,
-        note: readFirestoreStr(tf.note),
-        date: readFirestoreStr(tf.dateLabel),
-        createdAtMs: tsStr ? Date.parse(tsStr) : 0
-      });
-    }
-    items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-
-    cloudBase = {
-      balance: round2(readFirestoreNum(effF.balance)),
-      income: round2(readFirestoreNum(effF.income)),
-      spent: round2(readFirestoreNum(effF.spent)),
-      history: items
-    };
-    const merged = applyPendingOverlay(cloudBase);
-    data = {
-      balance: merged.balance,
-      income: merged.income,
-      spent: merged.spent,
-      history: merged.history,
-      profile: { name: readFirestoreStr(effF.name), contact: readFirestoreStr(effF.contact), photo: localPhoto },
-      pinLock: remotePin
-    };
-    persist();
-    $('cloudSyncMsg').textContent = pendingOps.length ? (pendingOps.length + ' waiting to sync') : 'Synced live to cloud';
+    saveDriveLastSyncMs(Date.now());
+    applyDriveDocToApp(localDriveDoc);
+    driveSyncState = "synced";
+    $("cloudSyncMsg").textContent = "Synced via Google Drive (" + getNetLabel() + ")";
+    if (forcePull) notify("Synced with Google Drive!");
     renderCloudUI();
-    if (isPinActive() && pinScope.lockApp && !unlockedThisSession) showLockOverlay();
   } catch (err) {
-    $('cloudSyncMsg').textContent = pendingOps.length ? ('Offline — ' + pendingOps.length + ' waiting to auto-sync') : 'Offline cache active';
-    $('cloudError').textContent = String(err.message || 'Sync failed.');
+    if (err && err.isDriveAuth) {
+      driveSyncState = "needs_reconnect";
+      $("cloudSyncMsg").textContent = "Drive session expired — tap Connect Drive";
+    } else {
+      driveSyncState = "error";
+      $("cloudSyncMsg").textContent = "Drive sync paused — will retry automatically";
+    }
+    if (forcePull) $("cloudError").textContent = String((err && err.message) || "Drive sync failed.");
     renderCloudUI();
+  } finally {
+    syncInFlight = false;
+    if (syncQueued) {
+      const nextForce = syncQueuedForce;
+      syncQueued = false;
+      syncQueuedForce = false;
+      setTimeout(() => { syncFromCloud(nextForce); }, 250);
+    }
   }
 }
 
 async function pushProfileToCloud(name, contact) {
-  if (!authSession || !authSession.emailVerified) return;
-  const uid = authSession.uid;
-  await commitWrites([{
-    update: {
-      name: FIRESTORE_DOC_PREFIX + 'users/' + uid,
-      fields: { ownerId: strField(uid), name: strField(name), contact: strField(contact) }
-    },
-    updateMask: { fieldPaths: ['name', 'contact'] },
-    updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
-  }]);
+  localDriveDoc.profile = {
+    name: String(name || "").trim().slice(0, 80),
+    contact: String(contact || "").trim().slice(0, 120),
+    updatedMs: Date.now(), deviceId
+  };
+  saveLocalDriveDoc(localDriveDoc);
+  setDriveDirtyFlag(true);
+  if (authSession && isOnline() && getDriveAccessToken()) { await syncFromCloud(false); }
 }
 
 async function pushPinToCloud(pinCfg) {
-  if (!authSession || !authSession.emailVerified) return;
-  const uid = authSession.uid;
-  await commitWrites([{
-    update: {
-      name: FIRESTORE_DOC_PREFIX + 'users/' + uid,
-      fields: {
-        ownerId: strField(uid),
-        pinEnabled: boolField(pinCfg.pinEnabled),
-        pinHash: strField(pinCfg.pinHash),
-        pinSalt: strField(pinCfg.pinSalt),
-        pinLength: { integerValue: String(pinCfg.pinEnabled ? (pinCfg.pinLength || 0) : 0) }
-      }
-    },
-    updateMask: { fieldPaths: ['pinEnabled', 'pinHash', 'pinSalt', 'pinLength'] },
-    updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
-  }]);
+  const existing = normalizePin(localDriveDoc.pinLock);
+  localDriveDoc.pinLock = Object.assign({}, existing, normalizePin(pinCfg), { updatedMs: Date.now(), deviceId });
+  saveLocalDriveDoc(localDriveDoc);
+  setDriveDirtyFlag(true);
+  if (authSession && isOnline() && getDriveAccessToken()) { await syncFromCloud(false); }
 }
 
 async function pushQaToCloud(question, answerHash, answerSalt) {
-  if (!authSession || !authSession.emailVerified) return;
-  const uid = authSession.uid;
-  await commitWrites([{
-    update: {
-      name: FIRESTORE_DOC_PREFIX + 'users/' + uid,
-      fields: {
-        ownerId: strField(uid),
-        pinQuestion: strField(question),
-        pinAnswerHash: strField(answerHash),
-        pinAnswerSalt: strField(answerSalt)
-      }
-    },
-    updateMask: { fieldPaths: ['pinQuestion', 'pinAnswerHash', 'pinAnswerSalt'] },
-    updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
-  }]);
+  const existing = normalizePin(localDriveDoc.pinLock);
+  localDriveDoc.pinLock = Object.assign({}, existing, {
+    pinQuestion: String(question || "").trim().slice(0, 160),
+    pinAnswerHash: answerHash || "",
+    pinAnswerSalt: answerSalt || "",
+    updatedMs: Date.now(), deviceId
+  });
+  saveLocalDriveDoc(localDriveDoc);
+  setDriveDirtyFlag(true);
+  if (authSession && isOnline() && getDriveAccessToken()) { await syncFromCloud(false); }
 }
 
 // --- Backup & Android bridge hooks ---
@@ -1870,11 +3031,15 @@ window.onBackupImported = function(jsonText) {
     const restored = parsed && parsed.data ? parsed.data : parsed;
     if (!isValidStore(restored)) throw new Error('Invalid');
     if (!confirm('Replace current data with the backup data?')) return;
+    const keptNotes = Array.isArray(restored.notes) ? normalizeNotes(restored.notes) : normalizeNotes(data.notes);
+    const keptCustomCats = Array.isArray(restored.customCategories) ? normalizeCustomCategories(restored.customCategories) : normalizeCustomCategories(data.customCategories);
     data = {
       balance: round2(restored.balance || 0), income: round2(restored.income || 0),
-      spent: round2(restored.spent || 0), history: restored.history,
+      spent: round2(restored.spent || 0), history: restored.history, notes: keptNotes,
+      customCategories: keptCustomCats,
       profile: normalizeProfile(data.profile), pinLock: normalizePin(data.pinLock)
     };
+    refreshCategorySelects('');
     persist();
     notify('Backup restored successfully.');
   } catch (err) {
@@ -1883,7 +3048,6 @@ window.onBackupImported = function(jsonText) {
 };
 
 window.onAndroidBack = function() {
-  if (sessionBlocked && isOnline()) return true;
   if (!$('adminOverlay').classList.contains('hidden')) {
     if (!$('adminDetailView').classList.contains('hidden')) { showAdminListView(); }
     else { $('adminOverlay').classList.add('hidden'); }
@@ -1895,10 +3059,27 @@ window.onAndroidBack = function() {
     }
     return true;
   }
+  if (!$('resetDriveOverlay').classList.contains('hidden')) { clearPinGrant(); $('resetDriveOverlay').classList.add('hidden'); return true; }
+  if (!$('deleteNoteOverlay').classList.contains('hidden')) { $('deleteNoteOverlay').classList.add('hidden'); deletingNoteId = null; return true; }
+  if (!$('calcOverlay').classList.contains('hidden')) { $('calcOverlay').classList.add('hidden'); return true; }
+  if (!$('notesOverlay').classList.contains('hidden')) {
+    if (!$('notesFormPane').classList.contains('hidden')) {
+      if (noteFormReturnTo === 'view' && editingNoteId) openNoteView(editingNoteId);
+      else showNotesListView();
+    } else if (!$('notesViewPane').classList.contains('hidden')) {
+      showNotesListView();
+    } else {
+      $('notesOverlay').classList.add('hidden');
+    }
+    return true;
+  }
+  if (!$('deleteTxOverlay').classList.contains('hidden')) { clearPinGrant(); $('deleteTxOverlay').classList.add('hidden'); deletingTx = null; return true; }
+  if (!$('editTxOverlay').classList.contains('hidden')) { clearPinGrant(); $('editTxOverlay').classList.add('hidden'); editingTx = null; return true; }
+  if (!$('pinRequiredOverlay').classList.contains('hidden')) { $('pinRequiredOverlay').classList.add('hidden'); return true; }
   if (!$('balancePinOverlay').classList.contains('hidden')) { closeBalancePinPopup(); return true; }
   if (!$('profileOverlay').classList.contains('hidden')) { $('profileOverlay').classList.add('hidden'); return true; }
   if (!$('menuOverlay').classList.contains('hidden')) { $('menuOverlay').classList.add('hidden'); return true; }
-  if (!$('addPanel').classList.contains('hidden')) { $('addPanel').classList.add('hidden'); return true; }
+  if (!$('addPanel').classList.contains('hidden')) { clearPinGrant(); $('addPanel').classList.add('hidden'); return true; }
   if (currentPage !== 'home') { page('home'); return true; }
   return false;
 };
@@ -2006,12 +3187,73 @@ function formatAuthError(err) {
   if (up.includes('INVALID_LOGIN_CREDENTIALS') || up.includes('INVALID_PASSWORD') || up.includes('EMAIL_NOT_FOUND')) return 'Wrong email or password. If you signed in with Google on web, tap "Forgot / Set Password?" below.';
   if (up.includes('INVALID_EMAIL')) return 'Please enter a valid email address (e.g. name@gmail.com).';
   if (up.includes('WEAK_PASSWORD')) return 'Password must be at least 6 characters.';
-  if (up.includes('OPERATION_NOT_ALLOWED') || up.includes('ADMIN_ONLY_OPERATION')) return 'Email/Password sign-in is disabled in Firebase Console (Authentication → Sign-in method).';
+  if (up.includes('OPERATION_NOT_ALLOWED') || up.includes('ADMIN_ONLY_OPERATION')) return 'This sign-in method is disabled in Firebase Console (Authentication → Sign-in method).';
   if (up.includes('TOO_MANY_ATTEMPTS')) return 'Too many attempts. Please wait a few minutes and try again.';
+  if (up.includes('INVALID_IDP_RESPONSE') || up.includes('INVALID_OAUTH')) return 'Google token could not be verified. Check Firebase SHA-1 setup.';
   if (up.includes('USER_DISABLED')) return 'This account has been disabled.';
   if (up.includes('FAILED TO FETCH') || up.includes('NETWORKERROR')) return 'No internet connection or blocked network. Check Wi-Fi / mobile data and retry.';
   return raw || 'Could not connect. Check your internet and try again.';
 }
+
+function setGoogleBtnBusy(busy, label) {
+  googleSignInBusy = Boolean(busy);
+  const btn = $('googleSignInBtn');
+  const lbl = $('googleSignInLabel');
+  if (btn) btn.disabled = googleSignInBusy;
+  if (lbl) lbl.textContent = label || (googleSignInBusy ? 'Opening Google...' : 'Continue with Google');
+}
+
+window.onGoogleIdToken = async function(idToken, email, displayName) {
+  $('authError').textContent = '';
+  showAuthInfo('');
+  setGoogleBtnBusy(true, 'Signing in...');
+  try {
+    await exchangeGoogleIdToken(idToken, email, displayName);
+    renderCloudUI();
+    if (hasBridge && typeof window.AndroidBridge.requestDriveAuth === 'function') {
+      window.AndroidBridge.requestDriveAuth();
+      notify('Signed in! Connecting Google Drive...');
+    } else {
+      await syncFromCloud();
+      notify('Signed in with Google!');
+    }
+  } catch (err) {
+    $('authError').textContent = formatAuthError(err);
+  } finally {
+    setGoogleBtnBusy(false, 'Continue with Google');
+  }
+};
+
+window.onGoogleSignInCancelled = function() {
+  setGoogleBtnBusy(false, 'Continue with Google');
+};
+
+window.onGoogleSignInError = function(msg) {
+  setGoogleBtnBusy(false, 'Continue with Google');
+  $('authError').textContent = msg || 'Google Sign-In failed. Try again.';
+};
+
+$('googleSignInBtn').onclick = () => {
+  $('authError').textContent = '';
+  showAuthInfo('');
+  if (!isOnline()) {
+    $('authError').textContent = 'Connect to Wi-Fi or Mobile Data to sign in with Google.';
+    return;
+  }
+  if (hasBridge && typeof window.AndroidBridge.startGoogleSignIn === 'function') {
+    setGoogleBtnBusy(true, 'Choose account...');
+    try {
+      window.AndroidBridge.startGoogleSignIn();
+    } catch (e) {
+      setGoogleBtnBusy(false, 'Continue with Google');
+      $('authError').textContent = 'Could not open Google account picker.';
+    }
+  } else {
+    $('authError').textContent = 'Native Google account picker is available inside the Android app. Use Email & Password below on web.';
+    const det = $('emailAuthDetails');
+    if (det) det.open = true;
+  }
+};
 
 function showAuthInfo(msg) {
   const el = $('authInfo');
@@ -2138,33 +3380,90 @@ $('firstWinsToggle').onclick = () => {
   saveSyncMeta();
   renderCloudUI();
 };
-$('syncNowBtn').onclick = () => { syncFromCloud(); };
+window.onDriveAccessToken = function(token) {
+  setDriveAccessToken(token, 3300);
+  $("cloudError").textContent = "";
+  renderCloudUI();
+  syncFromCloud(true);
+};
+window.onDriveAuthCancelled = function() {
+  $("cloudError").textContent = "Google Drive permission was cancelled.";
+  renderCloudUI();
+};
+window.onDriveAuthError = function(msg) {
+  $("cloudError").textContent = msg || "Could not connect Google Drive. Check SHA-1 & consent setup.";
+  renderCloudUI();
+};
+let lastSilentDriveAuthAt = 0;
+function trySilentDriveAuth() {
+  if (!authSession || !isOnline() || getDriveAccessToken()) return;
+  if (Date.now() - lastSilentDriveAuthAt < 20000) return;
+  lastSilentDriveAuthAt = Date.now();
+  if (hasBridge && typeof window.AndroidBridge.requestDriveAuthSilent === "function") {
+    try { window.AndroidBridge.requestDriveAuthSilent(); } catch (e) {}
+  }
+}
+function requestDrivePermission() {
+  $("cloudError").textContent = "";
+  if (!isOnline()) { $("cloudError").textContent = "Connect to Wi-Fi or Mobile Data first."; return; }
+  if (hasBridge && typeof window.AndroidBridge.requestDriveAuth === "function") {
+    try { window.AndroidBridge.requestDriveAuth(); } catch (e) { $("cloudError").textContent = "Could not open Google Drive authorization."; }
+  } else {
+    $("cloudError").textContent = "Google Drive native auth is available inside the Android app.";
+  }
+}
+if ($("reconnectDriveBtn")) $("reconnectDriveBtn").onclick = requestDrivePermission;
+if ($("resetDriveBtn")) $("resetDriveBtn").onclick = () => {
+  $("cloudError").textContent = "";
+  if (!getDriveAccessToken()) { $("cloudError").textContent = "Connect Google Drive first."; return; }
+  if (!isPinActive()) { $("pinRequiredOverlay").classList.remove("hidden"); return; }
+  openBalancePinPopup('resetDrive', 'PIN to Reset Cloud Sync');
+};
+if ($("cancelResetDriveBtn")) $("cancelResetDriveBtn").onclick = () => {
+  clearPinGrant();
+  $("resetDriveOverlay").classList.add("hidden");
+};
+if ($("confirmResetDriveBtn")) $("confirmResetDriveBtn").onclick = async () => {
+  if (!isPinActive()) {
+    clearPinGrant();
+    $("resetDriveOverlay").classList.add("hidden");
+    $("pinRequiredOverlay").classList.remove("hidden");
+    return;
+  }
+  if (!consumePinGrant('resetDrive')) {
+    $("resetDriveOverlay").classList.add("hidden");
+    openBalancePinPopup('resetDrive', 'PIN to Reset Cloud Sync');
+    return;
+  }
+  const token = getDriveAccessToken();
+  $("resetDriveOverlay").classList.add("hidden");
+  if (!token) { $("cloudError").textContent = "Connect Google Drive first."; return; }
+  try {
+    const meta = await driveFindFile(token);
+    if (meta && meta.id) {
+      await driveApiFetch(DRIVE_API_BASE + "/files/" + encodeURIComponent(meta.id), { method: "DELETE" }, token);
+    }
+    setDriveDirtyFlag(true);
+    await syncFromCloud(true);
+    notify("Drive backup reset & fresh copy uploaded!");
+  } catch (e) {
+    $("cloudError").textContent = "Could not reset Drive backup.";
+  }
+};
+$("syncNowBtn").onclick = () => { syncFromCloud(true); };
 async function performSignOut() {
-  await releaseSessionOnCloud();
+  clearDriveAccessToken();
+  driveSyncState = "offline";
   authSession = null;
+  lastCloudUserUpdateTime = '';
+  lastNotesSyncAt = 0;
   saveAuth();
-  setSessionBlockedState(false, '');
   unlockedThisSession = false;
   hideLockOverlay();
   renderProfile();
   notify('Signed out. Offline mode active.');
 }
 $('authSignOutBtn').onclick = () => { performSignOut(); };
-$('sessionSwitchBtn').onclick = async () => {
-  $('sessionSwitchBtn').disabled = true;
-  try {
-    await claimSessionOnCloud();
-    setSessionBlockedState(false, '');
-    await syncFromCloud();
-    notify('Switched session to this device.');
-  } catch (e) {
-    notify('Could not switch session. Check connection.');
-  } finally {
-    $('sessionSwitchBtn').disabled = false;
-  }
-};
-$('sessionRetryBtn').onclick = () => { syncFromCloud(); };
-$('sessionSignOutBtn').onclick = () => { performSignOut(); };
 
 $('pinOpenSetBtn').onclick = () => resetPinForm('set');
 $('pinOpenChangeBtn').onclick = () => resetPinForm('change');
@@ -2256,6 +3555,9 @@ async function verifyAutoPin(candidate, seq) {
   if (timingSafeEqual(digest, cfg.pinHash)) {
     pinFailCount = 0;
     pinCooldownUntil = 0;
+    pinStrikes = 0;
+    savePinLockout();
+    if (pinCooldownTimer) { clearInterval(pinCooldownTimer); pinCooldownTimer = null; }
     if (!cfg.pinLength || cfg.pinLength !== candidate.length) {
       data.pinLock = Object.assign({}, cfg, { pinLength: candidate.length });
       persist();
@@ -2263,9 +3565,23 @@ async function verifyAutoPin(candidate, seq) {
         pushPinToCloud(data.pinLock).catch(() => {});
       }
     }
+    const targetTx = pendingTxTarget;
     if (pinPurpose === 'balance') {
+      issuePinGrant('balance');
       closeBalancePinPopup();
       openAddMoneyPanel();
+    } else if (pinPurpose === 'editTx' && targetTx) {
+      issuePinGrant('editTx', targetTx.id);
+      closeBalancePinPopup();
+      openEditTxModal(targetTx);
+    } else if (pinPurpose === 'deleteTx' && targetTx) {
+      issuePinGrant('deleteTx', targetTx.id);
+      closeBalancePinPopup();
+      openDeleteTxModal(targetTx);
+    } else if (pinPurpose === 'resetDrive') {
+      issuePinGrant('resetDrive');
+      closeBalancePinPopup();
+      $('resetDriveOverlay').classList.remove('hidden');
     } else {
       hideLockOverlay();
     }
@@ -2279,13 +3595,18 @@ async function verifyAutoPin(candidate, seq) {
   triggerPinShake();
   let errText;
   if (pinFailCount >= 5) {
-    pinCooldownUntil = Date.now() + 15000;
+    pinStrikes = Math.min(5, pinStrikes + 1);
+    const waitSec = pinStrikes >= 2 ? 30 : 15;
+    pinCooldownUntil = Date.now() + waitSec * 1000;
     pinFailCount = 0;
-    errText = 'Too many tries. Wait 15 seconds.';
+    savePinLockout();
+    errText = 'Too many wrong attempts. Try again in ' + waitSec + 's.';
+    syncPinCooldownMsg();
   } else {
-    errText = 'Wrong PIN — try again (' + (5 - pinFailCount) + ' left)';
+    savePinLockout();
+    errText = 'Incorrect PIN. ' + (5 - pinFailCount) + ' attempts left.';
   }
-  if (pinPurpose === 'balance') {
+  if (isMiniPinPurpose(pinPurpose)) {
     $('miniPinMsg').textContent = errText;
     $('miniPinMsg').classList.add('err');
   } else {
@@ -2305,9 +3626,9 @@ function handleKeypadClick(e) {
   const btn = e.target.closest('button[data-key]');
   if (!btn || Date.now() < pinCooldownUntil) return;
   const k = btn.dataset.key;
-  const defaultMsg = pinPurpose === 'balance' ? 'Auto-opens on correct PIN' : 'Auto-unlocks on correct PIN';
+  const defaultMsg = isMiniPinPurpose(pinPurpose) ? 'Auto-opens on correct PIN' : 'Auto-unlocks on correct PIN';
   const setMsg = msg => {
-    if (pinPurpose === 'balance') {
+    if (isMiniPinPurpose(pinPurpose)) {
       $('miniPinMsg').textContent = msg;
       $('miniPinMsg').classList.remove('err');
     } else {
@@ -2402,6 +3723,9 @@ async function applyResetPin(nextPin, msg) {
   }
   pinFailCount = 0;
   pinCooldownUntil = 0;
+  pinStrikes = 0;
+  savePinLockout();
+  if (pinCooldownTimer) { clearInterval(pinCooldownTimer); pinCooldownTimer = null; }
   hideLockOverlay();
   renderPinUI();
   notify(msg);
@@ -2430,79 +3754,372 @@ $('menuBtn').onclick = () => $('menuOverlay').classList.remove('hidden');
 $('closeMenu').onclick = () => $('menuOverlay').classList.add('hidden');
 $('menuOverlay').onclick = e => { if (e.target === $('menuOverlay')) $('menuOverlay').classList.add('hidden'); };
 
+let balanceAction = 'add';
+function setBalanceActionUI(action) {
+  balanceAction = action === 'less' ? 'less' : 'add';
+  const isLess = balanceAction === 'less';
+  $('balModeAddBtn').classList.toggle('active-add', !isLess);
+  $('balModeAddBtn').setAttribute('aria-selected', String(!isLess));
+  $('balModeLessBtn').classList.toggle('active-less', isLess);
+  $('balModeLessBtn').setAttribute('aria-selected', String(isLess));
+  $('addAmount').placeholder = isLess ? 'Enter amount to reduce' : 'Enter amount to add';
+  $('addNote').placeholder = isLess ? 'Reason (e.g., cash correction)' : 'Enter a note (optional)';
+  $('saveAdd').textContent = isLess ? 'Less Balance' : 'Add Balance';
+  $('saveAdd').classList.toggle('less-btn', isLess);
+  $('addError').textContent = '';
+}
 function openAddMoneyPanel() {
+  setBalanceActionUI('add');
+  $('addAmount').value = '';
+  $('addNote').value = '';
   setDefaultDateTime('add');
   $('addPanel').classList.remove('hidden');
   $('addError').textContent = '';
   $('addAmount').focus();
 }
-$('openAdd').onclick = () => {
-  if (isPinActive() && pinScope.lockBalance) {
-    openBalancePinPopup();
+function openEditTxModal(tx) {
+  editingTx = tx;
+  const parts = parseTxDateParts(tx.date, tx.createdAtMs);
+  const parsedCat = parseStoredCategory(tx.category);
+  const parsedRoute = (tx.mode === 'expense' && parsedCat.mainCategory === 'Transportation')
+    ? parseTransportNote(tx.note)
+    : { startAddr: '', destAddr: '', extraNote: tx.note || '' };
+  $('editTxHeading').textContent = 'Edit ' + (tx.mode === 'add' ? 'Money Added' : 'Expense');
+  $('editTxAmount').value = String(tx.amount);
+  $('editTxCatWrap').classList.toggle('hidden', tx.mode !== 'expense');
+  refreshCategorySelects(tx.mode === 'expense' ? parsedCat.mainCategory : '');
+  $('editTxCategory').value = tx.mode === 'expense' ? parsedCat.mainCategory : '';
+  $('editBazarSub').value = (tx.mode === 'expense' && parsedCat.mainCategory === 'Bazar') ? parsedCat.bazarSub : '';
+  $('editTransportStart').value = parsedRoute.startAddr;
+  $('editTransportDest').value = parsedRoute.destAddr;
+  $('editCustomCatBox').classList.add('hidden');
+  $('editCustomCatInput').value = '';
+  $('editCustomCatError').textContent = '';
+  updateEditCatFields();
+  $('editTxDate').value = parts.date;
+  $('editTxTime').value = parts.time;
+  $('editTxNote').value = parsedRoute.extraNote;
+  $('editTxError').textContent = '';
+  $('editTxOverlay').classList.remove('hidden');
+}
+
+function openDeleteTxModal(tx) {
+  deletingTx = tx;
+  $('deleteTxError').textContent = '';
+  $('deleteTxSummary').innerHTML =
+    '<div style="display:flex;justify-content:space-between;font-weight:700"><span>' + esc(tx.mode === 'add' ? 'Money Added' : tx.category) + '</span>' +
+    '<span style="color:' + (tx.mode === 'add' ? (isDarkMode() ? '#34d399' : '#059669') : (isDarkMode() ? '#fcd34d' : '#d97706')) + '">' + (tx.mode === 'add' ? '+' : '−') + ' ' + money(tx.amount) + '</span></div>' +
+    '<div class="hint" style="margin-top:3px">' + esc(tx.date) + '</div>' +
+    (tx.note ? '<div class="hint" style="margin-top:4px">' + esc(tx.note) + '</div>' : '');
+  $('deleteTxOverlay').classList.remove('hidden');
+}
+
+$('monthFilter').onchange = () => { selectedMonth = $('monthFilter').value || 'all'; render(); };
+
+$('transactions').onclick = e => {
+  const btn = e.target.closest('button[data-tx-act]');
+  if (!btn) return;
+  const txId = btn.dataset.txId;
+  const tx = data.history.find((item, idx) => (item.id || ('idx_' + idx)) === txId);
+  if (!tx) return;
+  if (!isPinActive()) {
+    $('pinRequiredOverlay').classList.remove('hidden');
     return;
   }
-  openAddMoneyPanel();
+  if (btn.dataset.txAct === 'edit') openBalancePinPopup('editTx', 'PIN to Edit Entry', tx);
+  else if (btn.dataset.txAct === 'delete') openBalancePinPopup('deleteTx', 'PIN to Delete Entry', tx);
 };
-$('closeAdd').onclick = () => $('addPanel').classList.add('hidden');
-$('category').onchange = () => { if ($('category').value && $('expenseError').textContent === 'Please select an expense category.') $('expenseError').textContent = ''; };
+
+$('closePinReqBtn').onclick = () => { $('pinRequiredOverlay').classList.add('hidden'); };
+$('goSetupPinBtn').onclick = () => {
+  $('pinRequiredOverlay').classList.add('hidden');
+  openProfileModal();
+  resetPinForm('set');
+};
+$('closeEditTxBtn').onclick = $('cancelEditTxBtn').onclick = () => { clearPinGrant(); $('editTxOverlay').classList.add('hidden'); editingTx = null; };
+$('cancelDeleteTxBtn').onclick = () => { clearPinGrant(); $('deleteTxOverlay').classList.add('hidden'); deletingTx = null; };
+
+$('saveEditTxBtn').onclick = async () => {
+  if (!editingTx) return;
+  if (!isPinActive()) { clearPinGrant(); $('editTxOverlay').classList.add('hidden'); editingTx = null; $('pinRequiredOverlay').classList.remove('hidden'); return; }
+  if (!consumePinGrant('editTx', editingTx.id)) {
+    const t = editingTx;
+    $('editTxOverlay').classList.add('hidden');
+    editingTx = null;
+    openBalancePinPopup('editTx', 'PIN to Edit Entry', t);
+    $('miniPinMsg').textContent = 'PIN verification expired. Enter PIN again.';
+    $('miniPinMsg').classList.add('err');
+    return;
+  }
+  const restoreEdit = () => issuePinGrant('editTx', editingTx.id);
+  const n = Number($('editTxAmount').value);
+  if (!Number.isFinite(n) || n <= 0) { restoreEdit(); $('editTxError').textContent = 'Enter a valid amount.'; return; }
+  const newAmount = round2(n);
+  if (newAmount > 1000000000) { restoreEdit(); $('editTxError').textContent = 'Amount exceeds limit.'; return; }
+  const editMainCat = editingTx.mode === 'expense' ? $('editTxCategory').value.trim() : '';
+  if (editingTx.mode === 'expense' && (!editMainCat || editMainCat === '__custom__')) { restoreEdit(); $('editTxError').textContent = 'Please select an expense category.'; return; }
+  const editSub = $('editBazarSub').value.trim();
+  if (editingTx.mode === 'expense' && editMainCat === 'Bazar' && !editSub) { restoreEdit(); $('editTxError').textContent = 'Please select a Bazar subcategory.'; return; }
+  const editStart = $('editTransportStart').value.trim();
+  const editDest = $('editTransportDest').value.trim();
+  if (editingTx.mode === 'expense' && editMainCat === 'Transportation' && (!editStart || !editDest)) { restoreEdit(); $('editTxError').textContent = 'Please enter both Start and Destination addresses.'; return; }
+  const safeCat = editingTx.mode === 'expense' ? formatStoredCategory(editMainCat, editSub) : '';
+  const delta = round2(newAmount - editingTx.amount);
+  let nextBal = data.balance, nextInc = data.income, nextSpent = data.spent;
+  if (editingTx.mode === 'add') { nextBal = round2(data.balance + delta); nextInc = Math.max(0, round2(data.income + delta)); }
+  else { nextBal = round2(data.balance - delta); nextSpent = Math.max(0, round2(data.spent + delta)); }
+  if (nextBal < 0) {
+    restoreEdit();
+    $('editTxError').textContent = editingTx.mode === 'add' ? 'This edit would make your balance negative.' : 'Insufficient balance for this edited amount.';
+    return;
+  }
+  const rawEditNote = $('editTxNote').value.trim();
+  const safeNote = (editingTx.mode === 'expense' && editMainCat === 'Transportation')
+    ? formatTransportNote(editStart, editDest, rawEditNote)
+    : rawEditNote.slice(0, 500);
+  const safeDate = timestamp($('editTxDate').value, $('editTxTime').value);
+  const target = editingTx;
+  data.balance = clampBalance(nextBal);
+  data.income = clampBalance(nextInc);
+  data.spent = clampBalance(nextSpent);
+  data.history = data.history.map(item => item === target || (target.id && item.id === target.id)
+    ? Object.assign({}, item, { amount: newAmount, category: target.mode === 'expense' ? safeCat : undefined, note: safeNote, date: safeDate })
+    : item);
+  $('editTxOverlay').classList.add('hidden');
+  editingTx = null;
+  persist();
+  if (authSession && target.id) {
+    pendingOps.push({ id: makeTxId(), opType: 'edit', txId: target.id, mode: target.mode, amount: newAmount, category: safeCat, note: safeNote, dateLabel: safeDate, clientCreatedAtMs: Date.now(), baseVersion: syncMeta.syncVersion, deviceId });
+    savePendingOps();
+    renderCloudUI();
+    if (isOnline() && authSession.emailVerified) {
+      await flushPendingQueue(false);
+      await syncFromCloud();
+      notify('Transaction updated & synced.');
+    } else {
+      notify('Updated offline — will auto-sync when online.');
+    }
+  } else {
+    notify('Transaction updated.');
+  }
+};
+
+$('confirmDeleteTxBtn').onclick = async () => {
+  if (!deletingTx) return;
+  if (!isPinActive()) { clearPinGrant(); $('deleteTxOverlay').classList.add('hidden'); deletingTx = null; $('pinRequiredOverlay').classList.remove('hidden'); return; }
+  if (!consumePinGrant('deleteTx', deletingTx.id)) {
+    const t = deletingTx;
+    $('deleteTxOverlay').classList.add('hidden');
+    deletingTx = null;
+    openBalancePinPopup('deleteTx', 'PIN to Delete Entry', t);
+    $('miniPinMsg').textContent = 'PIN verification expired. Enter PIN again.';
+    $('miniPinMsg').classList.add('err');
+    return;
+  }
+  const target = deletingTx;
+  let nextBal = data.balance, nextInc = data.income, nextSpent = data.spent;
+  if (target.mode === 'add') { nextBal = round2(data.balance - target.amount); nextInc = Math.max(0, round2(data.income - target.amount)); }
+  else { nextBal = round2(data.balance + target.amount); nextSpent = Math.max(0, round2(data.spent - target.amount)); }
+  if (nextBal < 0) {
+    issuePinGrant('deleteTx', target.id);
+    $('deleteTxError').textContent = 'Cannot delete: current balance is lower than this added amount.';
+    return;
+  }
+  data.balance = clampBalance(nextBal);
+  data.income = clampBalance(nextInc);
+  data.spent = clampBalance(nextSpent);
+  data.history = data.history.filter(item => !(item === target || (target.id && item.id === target.id)));
+  $('deleteTxOverlay').classList.add('hidden');
+  deletingTx = null;
+  persist();
+  if (authSession && target.id) {
+    pendingOps.push({ id: makeTxId(), opType: 'delete', txId: target.id, mode: target.mode, amount: 0, category: '', note: '', dateLabel: target.date || timestamp(), clientCreatedAtMs: Date.now(), baseVersion: syncMeta.syncVersion, deviceId });
+    savePendingOps();
+    renderCloudUI();
+    if (isOnline() && authSession.emailVerified) {
+      await flushPendingQueue(false);
+      await syncFromCloud();
+      notify('Transaction deleted & synced.');
+    } else {
+      notify('Deleted offline — will auto-sync when online.');
+    }
+  } else {
+    notify('Transaction deleted.');
+  }
+};
+
+$('openAdd').onclick = () => {
+  if (!isPinActive()) {
+    $('pinRequiredOverlay').classList.remove('hidden');
+    return;
+  }
+  openBalancePinPopup('balance', 'PIN to Edit Balance');
+};
+$('balModeAddBtn').onclick = () => setBalanceActionUI('add');
+$('balModeLessBtn').onclick = () => setBalanceActionUI('less');
+$('closeAdd').onclick = () => { clearPinGrant(); $('addPanel').classList.add('hidden'); };
+$('category').onchange = () => {
+  if ($('category').value === '__custom__') {
+    $('category').value = '';
+    $('customCatBox').classList.remove('hidden');
+    $('customCatError').textContent = '';
+    updateExpenseCatFields();
+    $('customCatInput').focus();
+    return;
+  }
+  if ($('category').value !== 'Bazar') $('bazarSub').value = '';
+  if ($('category').value !== 'Transportation') { $('transportStart').value = ''; $('transportDest').value = ''; }
+  $('expenseError').textContent = '';
+  updateExpenseCatFields();
+};
+$('bazarSub').onchange = () => { $('expenseError').textContent = ''; };
+$('openCustomCatBtn').onclick = () => {
+  const box = $('customCatBox');
+  const opening = box.classList.contains('hidden');
+  box.classList.toggle('hidden');
+  $('customCatError').textContent = '';
+  if (opening) $('customCatInput').focus();
+};
+$('closeCustomCatBtn').onclick = () => {
+  $('customCatBox').classList.add('hidden');
+  $('customCatInput').value = '';
+  $('customCatError').textContent = '';
+};
+$('addCustomCatBtn').onclick = () => addCustomCategory($('customCatInput').value, 'add');
+$('customCatInput').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); addCustomCategory($('customCatInput').value, 'add'); }
+};
+$('customCatChips').onclick = e => {
+  const pick = e.target.closest('button[data-pick-cat]');
+  if (pick) {
+    $('category').value = pick.dataset.pickCat;
+    $('bazarSub').value = '';
+    $('customCatBox').classList.add('hidden');
+    $('expenseError').textContent = '';
+    updateExpenseCatFields();
+    return;
+  }
+  const rm = e.target.closest('button[data-rm-cat]');
+  if (rm) {
+    const targetName = rm.dataset.rmCat;
+    data.customCategories = normalizeCustomCategories(data.customCategories).filter(c => c !== targetName);
+    if ($('category').value === targetName) $('category').value = '';
+    if ($('editTxCategory').value === targetName) $('editTxCategory').value = '';
+    persist();
+    pushCustomCategoryChange('remove', targetName).catch(() => {});
+    refreshCategorySelects(editingTx && editingTx.mode === 'expense' ? parseStoredCategory(editingTx.category).mainCategory : '');
+  }
+};
+$('editTxCategory').onchange = () => {
+  if ($('editTxCategory').value === '__custom__') {
+    $('editTxCategory').value = '';
+    $('editCustomCatBox').classList.remove('hidden');
+    $('editCustomCatError').textContent = '';
+    updateEditCatFields();
+    $('editCustomCatInput').focus();
+    return;
+  }
+  if ($('editTxCategory').value !== 'Bazar') $('editBazarSub').value = '';
+  if ($('editTxCategory').value !== 'Transportation') { $('editTransportStart').value = ''; $('editTransportDest').value = ''; }
+  $('editTxError').textContent = '';
+  updateEditCatFields();
+};
+$('editBazarSub').onchange = () => { $('editTxError').textContent = ''; };
+$('openEditCustomCatBtn').onclick = () => {
+  const box = $('editCustomCatBox');
+  const opening = box.classList.contains('hidden');
+  box.classList.toggle('hidden');
+  $('editCustomCatError').textContent = '';
+  if (opening) $('editCustomCatInput').focus();
+};
+$('addEditCustomCatBtn').onclick = () => addCustomCategory($('editCustomCatInput').value, 'edit');
+$('editCustomCatInput').onkeydown = e => {
+  if (e.key === 'Enter') { e.preventDefault(); addCustomCategory($('editCustomCatInput').value, 'edit'); }
+};
 
 $('saveAdd').onclick = async () => {
+  if (!isPinActive()) { clearPinGrant(); $('addPanel').classList.add('hidden'); $('pinRequiredOverlay').classList.remove('hidden'); return; }
+  if (!consumePinGrant('balance')) {
+    $('addPanel').classList.add('hidden');
+    openBalancePinPopup('balance', 'PIN to Edit Balance');
+    $('miniPinMsg').textContent = 'PIN verification expired. Enter PIN again.';
+    $('miniPinMsg').classList.add('err');
+    return;
+  }
   const n = Number($('addAmount').value);
-  if (!Number.isFinite(n) || n <= 0) { $('addError').textContent = 'Enter a valid amount.'; return; }
+  if (!Number.isFinite(n) || n <= 0) { issuePinGrant('balance'); $('addError').textContent = 'Enter a valid amount.'; return; }
   const amount = round2(n);
-  if (amount > 1000000000) { $('addError').textContent = 'Amount exceeds limit.'; return; }
+  if (amount > 1000000000) { issuePinGrant('balance'); $('addError').textContent = 'Amount exceeds limit.'; return; }
+  const isLess = balanceAction === 'less';
+  if (isLess && amount > data.balance) { issuePinGrant('balance'); $('addError').textContent = 'Insufficient balance!'; return; }
   const txId = makeTxId();
   const nowMs = Date.now();
-  const note = $('addNote').value.trim().slice(0, 500);
+  const rawNote = $('addNote').value.trim().slice(0, 500);
+  const note = rawNote || (isLess ? 'Balance reduced' : 'Balance added');
   const dateLabel = timestamp($('addDate').value, $('addTime').value);
-  const tx = { id: txId, mode: 'add', amount, note, date: dateLabel, createdAtMs: nowMs };
-  data.balance = clampBalance(round2(data.balance + amount));
-  data.income = clampBalance(round2(data.income + amount));
+  const txMode = isLess ? 'expense' : 'add';
+  const txCategory = isLess ? 'Less Balance' : '';
+  const tx = isLess
+    ? { id: txId, mode: 'expense', amount, category: txCategory, note, date: dateLabel, createdAtMs: nowMs }
+    : { id: txId, mode: 'add', amount, note, date: dateLabel, createdAtMs: nowMs };
+  data.balance = clampBalance(round2(isLess ? data.balance - amount : data.balance + amount));
+  if (isLess) data.spent = clampBalance(round2(data.spent + amount));
+  else data.income = clampBalance(round2(data.income + amount));
   data.history.unshift(tx);
   $('addAmount').value = ''; setDefaultDateTime('add'); $('addNote').value = ''; $('addError').textContent = '';
   $('addPanel').classList.add('hidden');
-  filter = 'Added'; setFilterButtons(); persist();
+  filter = isLess ? 'Expense' : 'Added'; setFilterButtons(); persist();
   if (authSession) {
-    pendingOps.push({ id: txId, mode: 'add', amount, category: '', note, dateLabel, clientCreatedAtMs: nowMs, baseVersion: syncMeta.syncVersion, deviceId });
+    pendingOps.push({ id: txId, mode: txMode, amount, category: txCategory, note, dateLabel, clientCreatedAtMs: nowMs, baseVersion: syncMeta.syncVersion, deviceId });
     savePendingOps();
     renderCloudUI();
-    if (isOnline() && authSession.emailVerified && !sessionBlocked) {
+    if (isOnline() && authSession.emailVerified) {
       const res = await flushPendingQueue(false);
       await syncFromCloud();
       if (res && !res.error && !res.blocked && !res.conflictDropped && !res.insufficientDropped && res.syncedCount > 0) {
-        notify('Money added & synced.');
+        notify(isLess ? 'Balance reduced & synced.' : 'Balance added & synced.');
       }
     } else {
       notify('Saved offline — will auto-sync when online.');
     }
   } else {
-    notify('Money added.');
+    notify(isLess ? 'Balance reduced.' : 'Balance added.');
   }
 };
 
 $('saveExpense').onclick = async () => {
   const n = Number($('expenseAmount').value);
   if (!Number.isFinite(n) || n <= 0) { $('expenseError').textContent = 'Enter a valid amount.'; return; }
-  const selectedCategory = $('category').value;
-  if (!selectedCategory) { $('expenseError').textContent = 'Please select an expense category.'; return; }
+  const mainCategory = $('category').value;
+  if (!mainCategory || mainCategory === '__custom__') { $('expenseError').textContent = 'Please select an expense category.'; return; }
+  const subVal = $('bazarSub').value;
+  if (mainCategory === 'Bazar' && !subVal) { $('expenseError').textContent = 'Please select a Bazar subcategory.'; return; }
+  const startVal = $('transportStart').value.trim();
+  const destVal = $('transportDest').value.trim();
+  if (mainCategory === 'Transportation' && (!startVal || !destVal)) { $('expenseError').textContent = 'Please enter both Start and Destination addresses.'; return; }
+  const selectedCategory = formatStoredCategory(mainCategory, subVal);
   const amount = round2(n);
   if (amount > 1000000000) { $('expenseError').textContent = 'Amount exceeds limit.'; return; }
   if (amount > data.balance) { $('expenseError').textContent = 'Insufficient balance!'; return; }
   const txId = makeTxId();
   const nowMs = Date.now();
-  const note = $('expenseNote').value.trim().slice(0, 500);
+  const rawNote = $('expenseNote').value.trim();
+  const note = mainCategory === 'Transportation' ? formatTransportNote(startVal, destVal, rawNote) : rawNote.slice(0, 500);
   const dateLabel = timestamp($('expenseDate').value, $('expenseTime').value);
   const tx = { id: txId, mode: 'expense', amount, category: selectedCategory, note, date: dateLabel, createdAtMs: nowMs };
   data.balance = clampBalance(round2(data.balance - amount));
   data.spent = clampBalance(round2(data.spent + amount));
   data.history.unshift(tx);
-  $('expenseAmount').value = ''; $('category').value = ''; setDefaultDateTime('expense'); $('expenseNote').value = ''; $('expenseError').textContent = '';
+  $('expenseAmount').value = ''; $('category').value = ''; $('bazarSub').value = ''; $('transportStart').value = ''; $('transportDest').value = '';
+  $('customCatBox').classList.add('hidden'); $('customCatInput').value = ''; $('customCatError').textContent = '';
+  updateExpenseCatFields();
+  setDefaultDateTime('expense'); $('expenseNote').value = ''; $('expenseError').textContent = '';
   filter = 'Expense'; setFilterButtons(); persist();
   if (authSession) {
     pendingOps.push({ id: txId, mode: 'expense', amount, category: selectedCategory, note, dateLabel, clientCreatedAtMs: nowMs, baseVersion: syncMeta.syncVersion, deviceId });
     savePendingOps();
     renderCloudUI();
-    if (isOnline() && authSession.emailVerified && !sessionBlocked) {
+    if (isOnline() && authSession.emailVerified) {
       const res = await flushPendingQueue(false);
       await syncFromCloud();
       if (res && !res.error && !res.blocked && !res.conflictDropped && !res.insufficientDropped && res.syncedCount > 0) {
@@ -2525,9 +4142,17 @@ function isDarkMode() {
   return document.body.classList.contains('dark');
 }
 function applyTheme(dark) {
+  document.documentElement.classList.toggle('dark', dark);
   document.body.classList.toggle('dark', dark);
   $('darkModeToggle').setAttribute('aria-checked', String(dark));
   $('darkModeTrack').classList.toggle('on', dark);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#0e2620' : '#173f35');
+  try {
+    if (hasBridge && typeof window.AndroidBridge.setTheme === 'function') {
+      window.AndroidBridge.setTheme(Boolean(dark));
+    }
+  } catch (e) {}
   renderProfile();
 }
 $('darkModeToggle').onclick = () => {
@@ -2546,15 +4171,21 @@ window.onNetworkChanged = function(online, type) {
     return;
   }
   renderCloudUI();
-  if (!wasOnline || pendingOps.length > 0) {
-    if (authSession) syncFromCloud();
+  if (!wasOnline || driveDirty || pendingOps.length > 0) {
+    if (authSession) {
+      if (getDriveAccessToken()) syncFromCloud(false);
+      else trySilentDriveAuth();
+    }
   }
 };
 
 window.addEventListener('online', () => {
   refreshNativeNetwork();
   renderCloudUI();
-  if (isOnline() && authSession) syncFromCloud();
+  if (isOnline() && authSession) {
+    if (getDriveAccessToken()) syncFromCloud(false);
+    else trySilentDriveAuth();
+  }
 });
 window.addEventListener('offline', () => {
   refreshNativeNetwork();
@@ -2620,7 +4251,7 @@ function renderAdminUsersList() {
     const right = document.createElement('div');
     right.style.cssText = 'text-align:right;flex-shrink:0';
     const bl = document.createElement('div');
-    bl.style.cssText = 'font-size:13px;font-weight:700;color:#10b981';
+    bl.style.cssText = 'font-size:13px;font-weight:700;color:' + (isDarkMode() ? '#34d399' : '#059669');
     bl.textContent = money(u.balance);
     const ps = document.createElement('div');
     ps.className = 'hint';
@@ -2633,7 +4264,7 @@ function renderAdminUsersList() {
     bot.style.cssText = 'display:flex;justify-content:space-between;font-size:10px;margin-top:6px;padding-top:6px;border-top:1px solid rgba(128,128,128,.2)';
     const i1 = document.createElement('span'); i1.textContent = 'In: ' + money(u.income);
     const i2 = document.createElement('span'); i2.textContent = 'Spent: ' + money(u.spent);
-    const i3 = document.createElement('span'); i3.textContent = u.activeDeviceId ? (u.activeDeviceLabel || 'Active') : 'Idle';
+    const i3 = document.createElement('span'); i3.textContent = 'Multi-phone';
     bot.appendChild(i1); bot.appendChild(i2); bot.appendChild(i3);
     btn.appendChild(top); btn.appendChild(bot);
     btn.onclick = () => openAdminUserDetail(u);
@@ -2689,8 +4320,6 @@ async function openAdminUserDetail(u) {
   $('admEditSpent').value = String(u.spent);
   $('admResetPinBtn').disabled = !u.pinEnabled;
   $('admResetPinBtn').textContent = u.pinEnabled ? 'Reset PIN' : 'PIN is OFF';
-  $('admUnlockDevBtn').disabled = !u.activeDeviceId;
-  $('admUnlockDevBtn').textContent = u.activeDeviceId ? 'Unlock Device' : 'No Lock';
   $('admTxAmount').value = '';
   $('admTxNote').value = '';
   setAdmTxMode('add');
@@ -2733,7 +4362,7 @@ async function loadAdminUserTxs(uid) {
       sub.textContent = (t.note ? (t.note + ' · ') : '') + t.dateLabel;
       l.appendChild(ti); l.appendChild(sub);
       const r = document.createElement('div');
-      r.style.cssText = 'font-size:12px;font-weight:700;flex-shrink:0;color:' + (t.mode === 'add' ? '#10b981' : '#0891b2');
+      r.style.cssText = 'font-size:12px;font-weight:700;flex-shrink:0;color:' + (t.mode === 'add' ? (isDarkMode() ? '#34d399' : '#059669') : (isDarkMode() ? '#38bdf8' : '#0369a1'));
       r.textContent = (t.mode === 'add' ? '+' : '-') + money(t.amount);
       row.appendChild(l); row.appendChild(r);
       box.appendChild(row);
@@ -2814,24 +4443,6 @@ $('admResetPinBtn').onclick = async () => {
     notify('User PIN reset.');
   } catch (e) { $('adminError').textContent = 'Could not reset PIN.'; }
 };
-$('admUnlockDevBtn').onclick = async () => {
-  const u = adminUsers.find(x => x.uid === adminSelectedUid);
-  if (!u || !isCurrentAdmin()) return;
-  try {
-    await commitWritesWithStatus([{
-      update: {
-        name: FIRESTORE_DOC_PREFIX + 'users/' + u.uid,
-        fields: { ownerId: strField(u.uid), activeDeviceId: strField(''), activeDeviceLabel: strField(''), activeSessionAt: { integerValue: '0' } }
-      },
-      updateMask: { fieldPaths: ['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt'] },
-      updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
-    }]);
-    u.activeDeviceId = ''; u.activeDeviceLabel = '';
-    $('admUnlockDevBtn').disabled = true;
-    $('admUnlockDevBtn').textContent = 'No Lock';
-    notify('User device lock released.');
-  } catch (e) { $('adminError').textContent = 'Could not release device lock.'; }
-};
 $('admTxSaveBtn').onclick = async () => {
   const u = adminUsers.find(x => x.uid === adminSelectedUid);
   if (!u || !isCurrentAdmin()) return;
@@ -2881,6 +4492,367 @@ $('admTxSaveBtn').onclick = async () => {
   } catch (e) { $('adminError').textContent = 'Could not save entry.'; }
 };
 
+// --- Notes (Local Multiple Notes: Save, View, Edit, Delete) ---
+function updateNotesBadge() {
+  const n = (data.notes || []).length;
+  const el = $('drawerNotesCount');
+  if (el) el.textContent = n > 0 ? String(n) : '';
+}
+
+function showNotesListView() {
+  viewingNoteId = null;
+  editingNoteId = null;
+  $('notesListPane').classList.remove('hidden');
+  $('notesViewPane').classList.add('hidden');
+  $('notesFormPane').classList.add('hidden');
+  renderNotesList();
+}
+
+function renderNotesList() {
+  updateNotesBadge();
+  const box = $('notesList');
+  const notes = normalizeNotes(data.notes);
+  data.notes = notes;
+  if (!notes.length) {
+    box.innerHTML = '<div class="empty" style="padding:28px 8px">No notes yet. Tap <b>+ New</b> to save your first note.</div>';
+    return;
+  }
+  box.innerHTML = notes.map(n => {
+    const idAttr = esc(n.id);
+    const snippet = n.body ? esc(n.body.trim()) : 'No content';
+    const dt = n.updatedAt ? esc(n.updatedAt) : 'Saved locally';
+    return '<article class="note-card">' +
+      '<div class="note-card-top" data-note-act="view" data-note-id="' + idAttr + '" role="button" tabindex="0">' +
+        '<div style="min-width:0;flex:1">' +
+          '<div class="note-card-title">' + esc(n.title || 'Untitled Note') + '</div>' +
+          '<div class="note-card-preview">' + snippet + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="note-card-foot">' +
+        '<span class="note-card-date">' + dt + '</span>' +
+        '<div class="tx-actions">' +
+          '<button type="button" class="tx-act-btn" data-note-act="view" data-note-id="' + idAttr + '">View</button>' +
+          '<button type="button" class="tx-act-btn" data-note-act="edit" data-note-id="' + idAttr + '">Edit</button>' +
+          '<button type="button" class="tx-act-btn del" data-note-act="delete" data-note-id="' + idAttr + '">Del</button>' +
+        '</div>' +
+      '</div>' +
+    '</article>';
+  }).join('');
+}
+
+function openNoteView(id) {
+  const note = (data.notes || []).find(n => n.id === id);
+  if (!note) { showNotesListView(); return; }
+  viewingNoteId = note.id;
+  editingNoteId = null;
+  $('noteViewTitle').textContent = note.title || 'Untitled Note';
+  $('noteViewDate').textContent = note.updatedAt ? ('Updated: ' + note.updatedAt) : 'Saved on this phone';
+  $('noteViewBody').textContent = note.body || '(Empty note)';
+  $('notesListPane').classList.add('hidden');
+  $('notesFormPane').classList.add('hidden');
+  $('notesViewPane').classList.remove('hidden');
+}
+
+function openNoteForm(id, returnTo) {
+  noteFormReturnTo = returnTo || 'list';
+  $('noteFormError').textContent = '';
+  if (id) {
+    const note = (data.notes || []).find(n => n.id === id);
+    if (!note) { showNotesListView(); return; }
+    editingNoteId = note.id;
+    $('noteFormHeading').textContent = 'Edit Note';
+    $('noteTitleInput').value = note.title === 'Untitled Note' ? '' : (note.title || '');
+    $('noteBodyInput').value = note.body || '';
+  } else {
+    editingNoteId = null;
+    $('noteFormHeading').textContent = 'New Note';
+    $('noteTitleInput').value = '';
+    $('noteBodyInput').value = '';
+  }
+  $('notesListPane').classList.add('hidden');
+  $('notesViewPane').classList.add('hidden');
+  $('notesFormPane').classList.remove('hidden');
+  setTimeout(() => { try { $('noteBodyInput').focus(); } catch (e) {} }, 60);
+}
+
+function requestDeleteNote(id) {
+  const note = (data.notes || []).find(n => n.id === id);
+  if (!note) return;
+  deletingNoteId = note.id;
+  $('deleteNoteSummary').textContent = note.title || 'Untitled Note';
+  $('deleteNoteOverlay').classList.remove('hidden');
+}
+
+$('drawerNotesBtn').onclick = () => {
+  $('menuOverlay').classList.add('hidden');
+  $('notesOverlay').classList.remove('hidden');
+  showNotesListView();
+};
+$('closeNotesBtn').onclick = () => $('notesOverlay').classList.add('hidden');
+$('closeNotesViewBtn').onclick = () => $('notesOverlay').classList.add('hidden');
+$('closeNotesFormBtn').onclick = () => $('notesOverlay').classList.add('hidden');
+$('notesOverlay').onclick = e => { if (e.target === $('notesOverlay')) $('notesOverlay').classList.add('hidden'); };
+$('noteNewBtn').onclick = () => openNoteForm(null, 'list');
+$('noteViewBackBtn').onclick = showNotesListView;
+$('noteViewEditBtn').onclick = () => { if (viewingNoteId) openNoteForm(viewingNoteId, 'view'); };
+$('noteViewDelBtn').onclick = () => { if (viewingNoteId) requestDeleteNote(viewingNoteId); };
+$('noteFormBackBtn').onclick = () => {
+  if (noteFormReturnTo === 'view' && editingNoteId) openNoteView(editingNoteId);
+  else showNotesListView();
+};
+$('noteCancelBtn').onclick = () => {
+  if (noteFormReturnTo === 'view' && editingNoteId) openNoteView(editingNoteId);
+  else showNotesListView();
+};
+$('noteSaveBtn').onclick = () => {
+  const rawTitle = $('noteTitleInput').value.trim().slice(0, 120);
+  const rawBody = $('noteBodyInput').value.slice(0, 5000);
+  if (!rawTitle && !rawBody.trim()) {
+    $('noteFormError').textContent = 'Write a title or note before saving.';
+    return;
+  }
+  const fallbackTitle = rawBody.trim().split('\n')[0].slice(0, 48).trim() || 'Untitled Note';
+  const finalTitle = rawTitle || fallbackTitle;
+  const nowMs = Date.now();
+  const nowLabel = timestamp();
+  const notes = normalizeNotes(data.notes);
+  if (editingNoteId) {
+    const updatedObj = { id: editingNoteId, title: finalTitle, body: rawBody, updatedAt: nowLabel, updatedMs: nowMs };
+    const idx = notes.findIndex(n => n.id === editingNoteId);
+    if (idx !== -1) notes[idx] = updatedObj;
+    data.notes = normalizeNotes(notes);
+    persist();
+    pushNoteToCloud(updatedObj).catch(() => {});
+    updateNotesBadge();
+    notify('Note updated.');
+    openNoteView(editingNoteId);
+  } else {
+    const newId = 'note_' + nowMs + '_' + Math.random().toString(36).slice(2, 7);
+    const createdObj = { id: newId, title: finalTitle, body: rawBody, updatedAt: nowLabel, updatedMs: nowMs };
+    notes.unshift(createdObj);
+    data.notes = normalizeNotes(notes);
+    persist();
+    pushNoteToCloud(createdObj).catch(() => {});
+    updateNotesBadge();
+    notify('Note saved.');
+    showNotesListView();
+  }
+};
+$('notesList').onclick = e => {
+  const trigger = e.target.closest('[data-note-act]');
+  if (!trigger) return;
+  const act = trigger.dataset.noteAct;
+  const id = trigger.dataset.noteId;
+  if (act === 'view') openNoteView(id);
+  else if (act === 'edit') openNoteForm(id, 'list');
+  else if (act === 'delete') requestDeleteNote(id);
+};
+$('cancelDeleteNoteBtn').onclick = () => {
+  deletingNoteId = null;
+  $('deleteNoteOverlay').classList.add('hidden');
+};
+$('deleteNoteOverlay').onclick = e => {
+  if (e.target === $('deleteNoteOverlay')) { deletingNoteId = null; $('deleteNoteOverlay').classList.add('hidden'); }
+};
+$('confirmDeleteNoteBtn').onclick = () => {
+  if (!deletingNoteId) return;
+  const targetId = deletingNoteId;
+  data.notes = normalizeNotes((data.notes || []).filter(n => n.id !== targetId));
+  deletingNoteId = null;
+  $('deleteNoteOverlay').classList.add('hidden');
+  persist();
+  deleteNoteFromCloud(targetId).catch(() => {});
+  updateNotesBadge();
+  notify('Note deleted.');
+  showNotesListView();
+};
+
+// --- Small Calculator Popup (ONLY +, −, ×, ÷) ---
+const CALC_SYM = { '+': '+', '-': '−', '*': '×', '/': '÷' };
+let calcDisplay = '0';
+let calcPrev = null;
+let calcOp = null;
+let calcWaitNext = false;
+let calcLastOp = null;
+let calcLastOperand = null;
+let calcError = false;
+
+function formatCalcNum(val) {
+  if (!Number.isFinite(val)) return null;
+  if (Object.is(val, -0)) val = 0;
+  const abs = Math.abs(val);
+  if (abs !== 0 && (abs >= 1e12 || abs < 1e-8)) {
+    return val.toExponential(6).replace(/\.?0+e/, 'e');
+  }
+  const rounded = Number(val.toPrecision(10));
+  return String(rounded);
+}
+
+function calcApplyOp(a, b, op) {
+  if (op === '+') return a + b;
+  if (op === '-') return a - b;
+  if (op === '*') return a * b;
+  if (op === '/') {
+    if (b === 0) return NaN;
+    return a / b;
+  }
+  return b;
+}
+
+function renderCalc() {
+  $('calcValue').textContent = calcDisplay;
+  if (calcError) {
+    $('calcExpr').textContent = '';
+  } else if (calcPrev !== null && calcOp) {
+    const prevStr = formatCalcNum(calcPrev) || String(calcPrev);
+    $('calcExpr').textContent = prevStr + ' ' + CALC_SYM[calcOp] + (calcWaitNext ? '' : (' ' + calcDisplay));
+  } else {
+    $('calcExpr').textContent = '';
+  }
+  document.querySelectorAll('#calcKeypad button[data-op]').forEach(btn => {
+    btn.classList.toggle('active', Boolean(calcOp && calcWaitNext && btn.dataset.op === calcOp));
+  });
+}
+
+function calcClearAll() {
+  calcDisplay = '0';
+  calcPrev = null;
+  calcOp = null;
+  calcWaitNext = false;
+  calcLastOp = null;
+  calcLastOperand = null;
+  calcError = false;
+  renderCalc();
+}
+
+function calcInputDigit(d) {
+  if (calcError) calcClearAll();
+  if (calcWaitNext) {
+    calcDisplay = d;
+    calcWaitNext = false;
+  } else if (calcDisplay === '0') {
+    calcDisplay = d;
+  } else if (calcDisplay.replace(/[-.]/g, '').length < 12) {
+    calcDisplay += d;
+  }
+  renderCalc();
+}
+
+function calcInputDot() {
+  if (calcError) calcClearAll();
+  if (calcWaitNext) {
+    calcDisplay = '0.';
+    calcWaitNext = false;
+    renderCalc();
+    return;
+  }
+  if (!calcDisplay.includes('.')) {
+    calcDisplay += '.';
+    renderCalc();
+  }
+}
+
+function calcBackspace() {
+  if (calcError) { calcClearAll(); return; }
+  if (calcWaitNext) return;
+  if (calcDisplay.length <= 1 || (calcDisplay.length === 2 && calcDisplay.startsWith('-'))) {
+    calcDisplay = '0';
+  } else {
+    calcDisplay = calcDisplay.slice(0, -1);
+  }
+  renderCalc();
+}
+
+function calcSelectOp(nextOp) {
+  if (calcError) return;
+  const current = Number(calcDisplay);
+  if (calcPrev === null) {
+    calcPrev = current;
+  } else if (calcOp && !calcWaitNext) {
+    const res = calcApplyOp(calcPrev, current, calcOp);
+    const formatted = formatCalcNum(res);
+    if (formatted === null) {
+      calcDisplay = "Can't divide by 0";
+      calcPrev = null;
+      calcOp = null;
+      calcWaitNext = true;
+      calcError = true;
+      renderCalc();
+      return;
+    }
+    calcPrev = Number(formatted);
+    calcDisplay = formatted;
+  }
+  calcOp = nextOp;
+  calcWaitNext = true;
+  calcLastOp = null;
+  calcLastOperand = null;
+  renderCalc();
+}
+
+function calcEquals() {
+  if (calcError) return;
+  const current = Number(calcDisplay);
+  if (calcOp && calcPrev !== null) {
+    const right = calcWaitNext ? calcPrev : current;
+    const res = calcApplyOp(calcPrev, right, calcOp);
+    const formatted = formatCalcNum(res);
+    if (formatted === null) {
+      calcDisplay = "Can't divide by 0";
+      calcPrev = null;
+      calcOp = null;
+      calcWaitNext = true;
+      calcError = true;
+      renderCalc();
+      return;
+    }
+    const exprText = (formatCalcNum(calcPrev) || String(calcPrev)) + ' ' + CALC_SYM[calcOp] + ' ' + (formatCalcNum(right) || String(right)) + ' =';
+    calcLastOp = calcOp;
+    calcLastOperand = right;
+    calcDisplay = formatted;
+    calcPrev = null;
+    calcOp = null;
+    calcWaitNext = true;
+    $('calcValue').textContent = calcDisplay;
+    $('calcExpr').textContent = exprText;
+    document.querySelectorAll('#calcKeypad button[data-op]').forEach(btn => btn.classList.remove('active'));
+    return;
+  }
+  if (calcLastOp && calcLastOperand !== null) {
+    const res = calcApplyOp(current, calcLastOperand, calcLastOp);
+    const formatted = formatCalcNum(res);
+    if (formatted === null) {
+      calcDisplay = "Can't divide by 0";
+      calcError = true;
+      renderCalc();
+      return;
+    }
+    const exprText = (formatCalcNum(current) || String(current)) + ' ' + CALC_SYM[calcLastOp] + ' ' + (formatCalcNum(calcLastOperand) || String(calcLastOperand)) + ' =';
+    calcDisplay = formatted;
+    calcWaitNext = true;
+    $('calcValue').textContent = calcDisplay;
+    $('calcExpr').textContent = exprText;
+  }
+}
+
+$('drawerCalcBtn').onclick = () => {
+  $('menuOverlay').classList.add('hidden');
+  renderCalc();
+  $('calcOverlay').classList.remove('hidden');
+};
+$('closeCalcBtn').onclick = () => $('calcOverlay').classList.add('hidden');
+$('calcOverlay').onclick = e => { if (e.target === $('calcOverlay')) $('calcOverlay').classList.add('hidden'); };
+$('calcKeypad').onclick = e => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  if (btn.dataset.num !== undefined) calcInputDigit(btn.dataset.num);
+  else if (btn.dataset.op) calcSelectOp(btn.dataset.op);
+  else if (btn.dataset.calc === 'dot') calcInputDot();
+  else if (btn.dataset.calc === 'back') calcBackspace();
+  else if (btn.dataset.calc === 'clear') calcClearAll();
+  else if (btn.dataset.calc === 'eq') calcEquals();
+};
+
 setDefaultDateTime('add');
 setDefaultDateTime('expense');
 initDeviceId();
@@ -2889,10 +4861,35 @@ readSyncMeta();
 readAuth();
 readLocal();
 readPinScope();
-try { applyTheme(localStorage.getItem(THEME_KEY) === 'dark'); } catch (e) { applyTheme(false); }
+pruneExpiredLocalHistory(true);
+try { applyTheme(localStorage.getItem(THEME_KEY) !== 'light'); } catch (e) { applyTheme(true); }
+refreshCategorySelects('');
+updateNotesBadge();
 render();
+window.onAppResume = function() {
+  if (pruneExpiredLocalHistory(true)) render();
+  if (authSession && isOnline() && Date.now() - lastAutoSyncAt > 3000) {
+    syncFromCloud(false);
+  }
+};
+window.addEventListener('focus', () => {
+  if (pruneExpiredLocalHistory(true)) render();
+  if (authSession && isOnline() && Date.now() - lastAutoSyncAt > 4000) syncFromCloud(false);
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (pruneExpiredLocalHistory(true)) render();
+    if (authSession && isOnline() && Date.now() - lastAutoSyncAt > 3000) syncFromCloud(false);
+  }
+});
+// Quiet foreground refresh so open phones stay in sync with Google Drive.
+setInterval(() => {
+  if (document.visibilityState === 'visible' && authSession && isOnline() && !syncInFlight && !flushInFlight) {
+    syncFromCloud(false);
+  }
+}, 25000);
 if (isPinActive() && pinScope.lockApp) showLockOverlay();
-if (authSession) syncFromCloud();
+if (authSession) syncFromCloud(true);
 (function(){
   const sp = $('appSplash');
   if (!sp) return;

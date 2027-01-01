@@ -57,6 +57,8 @@ jobs:
         run: |
           gradle assembleRelease --stacktrace
           ls -lh app/build/outputs/apk/release/app-release.apk
+          echo "=== Debug Keystore SHA-1 (for Firebase Android App Registration) ==="
+          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

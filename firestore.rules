@@ -27,6 +27,7 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Equal full permissions for every phone signed in with the same Gmail account (same UID)
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -74,6 +75,17 @@ service cloud.firestore {
         && (!('lastTxClientMs' in data) || (data.lastTxClientMs is int && data.lastTxClientMs >= 0 && data.lastTxClientMs <= 9999999999999));
     }
 
+    // Total Array Guarding for optional synced custom categories (max 50 items, each 1-40 chars)
+    function isValidOptionalCustomCategories(data) {
+      return !('customCategories' in data)
+        || (data.customCategories is list
+          && data.customCategories.size() <= 50
+          && (data.customCategories.size() == 0
+            || (data.customCategories[0] is string
+              && data.customCategories[0].size() >= 1
+              && data.customCategories[0].size() <= 40)));
+    }
+
     function isValidUserAccount(data, userId) {
       return data.keys().hasAll([
           'ownerId',
@@ -108,6 +120,7 @@ service cloud.firestore {
           'syncVersion',
           'lastTxDeviceId',
           'lastTxClientMs',
+          'customCategories',
           'createdAt',
           'updatedAt'
         ])
@@ -121,6 +134,7 @@ service cloud.firestore {
         && isValidPinConfig(data)
         && isValidOptionalPinMeta(data)
         && isValidOptionalSessionAndSync(data)
+        && isValidOptionalCustomCategories(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -155,7 +169,30 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Private User Account document (owner-only, plus verified app admin)
+    function isValidNote(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'body',
+          'dateLabel',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'body',
+          'dateLabel',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && isBoundedString(data.title, 0, 120)
+        && isBoundedString(data.body, 0, 5000)
+        && isBoundedString(data.dateLabel, 1, 60)
+        && data.updatedAt is timestamp;
+    }
+
+    // Private User Account document (equal full permissions across all phones signed in with same Gmail, plus verified app admin)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -182,6 +219,7 @@ service cloud.firestore {
             || incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['customCategories', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
@@ -199,7 +237,7 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Append-only Transaction History subcollection (Master Gate)
+      // Transaction History subcollection (Master Gate)
       match /transactions/{transactionId} {
         allow get: if isSignedIn()
           && isValidId(userId)
@@ -217,8 +255,57 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/users/$(userId));
 
-        allow update: if false;
-        allow delete: if false;
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && (isOwner(userId) || isAdmin())
+          && isValidTransaction(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().mode == existing().mode
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'category', 'note', 'dateLabel'])
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && (isOwner(userId) || isAdmin())
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // Notes subcollection (Master Gate, synced equally across all phones of the same Gmail account)
+      match /notes/{noteId} {
+        allow get: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(noteId)
+          && (isOwner(userId) || isAdmin());
+
+        allow list: if isSignedIn()
+          && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin());
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(noteId)
+          && (isOwner(userId) || isAdmin())
+          && isValidNote(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(noteId)
+          && (isOwner(userId) || isAdmin())
+          && isValidNote(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'dateLabel', 'updatedAt'])
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(noteId)
+          && (isOwner(userId) || isAdmin())
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
       }
     }
   }

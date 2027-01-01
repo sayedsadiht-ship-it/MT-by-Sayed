@@ -15,7 +15,12 @@ class StorageBridge(
     private val context: Context,
     private val onRequestExport: (String) -> Unit,
     private val onRequestImport: () -> Unit,
-    private val onRequestPickPhoto: () -> Unit
+    private val onRequestPickPhoto: () -> Unit,
+    private val onRequestGoogleSignIn: () -> Unit,
+    private val onRequestDriveAuth: () -> Unit,
+    private val onRequestDriveAuthSilent: () -> Unit,
+    private val onClearDriveToken: () -> Unit,
+    private val onThemeChanged: (Boolean) -> Unit
 ) {
     private val fileLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -96,6 +101,33 @@ class StorageBridge(
     @JavascriptInterface
     fun pickProfilePhoto() {
         onRequestPickPhoto()
+    }
+
+    @JavascriptInterface
+    fun startGoogleSignIn() {
+        onRequestGoogleSignIn()
+    }
+
+    @JavascriptInterface
+    fun requestDriveAuth() {
+        onRequestDriveAuth()
+    }
+
+    @JavascriptInterface
+    fun requestDriveAuthSilent() {
+        onRequestDriveAuthSilent()
+    }
+
+    @JavascriptInterface
+    fun clearDriveToken() {
+        onClearDriveToken()
+    }
+
+    @JavascriptInterface
+    fun setTheme(dark: Boolean) {
+        mainHandler.post {
+            onThemeChanged(dark)
+        }
     }
 
     @JavascriptInterface

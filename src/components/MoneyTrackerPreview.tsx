@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithPopup,
   signInWithPopup,
@@ -7,20 +8,8 @@ import {
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
-  collection,
-  doc,
-  limit,
-  onSnapshot,
-  query,
-  runTransaction,
-  serverTimestamp,
-  updateDoc,
-  where,
-  writeBatch,
-  type Timestamp,
-} from 'firebase/firestore';
-import {
   ArrowLeft,
+  Calculator,
   Camera,
   Clock,
   Cloud,
@@ -33,22 +22,53 @@ import {
   Menu,
   Moon,
   Pencil,
+  Plus,
   RefreshCw,
   Shield,
   ShieldCheck,
-  Smartphone,
+  StickyNote,
   Sun,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
+import { auth, googleProvider } from '../firebase';
 import {
-  auth,
-  db,
-  googleProvider,
-  handleFirestoreError,
-  OperationType,
-} from '../firebase';
+  clearDriveAccessToken,
+  computeTotalsFromSyncDoc,
+  createEmptySyncDocument,
+  deleteDriveSyncFile,
+  DriveAuthError,
+  DriveConflictError,
+  extractActiveCategories,
+  extractActiveNotes,
+  extractActiveTransactions,
+  findDriveSyncFile,
+  getDriveAccessToken,
+  sanitizeSyncDocument,
+  setDriveAccessToken,
+  syncWithGoogleDrive,
+  type DriveSyncDocument,
+  type SyncTxRecord,
+} from '../utils/googleDriveSync';
 import { ADMIN_EMAIL, AdminPanelModal } from './AdminPanelModal';
+import { CalculatorModal } from './CalculatorModal';
+import { NotesModal, type NoteItem } from './NotesModal';
+import {
+  BAZAR_SUBCATEGORIES,
+  DEFAULT_CATEGORIES,
+  formatStoredCategory,
+  formatTransportNote,
+  getCategoryAccent,
+  loadCustomCategories,
+  MAX_CATEGORY_LEN,
+  MAX_CUSTOM_CATEGORIES,
+  MAX_ROUTE_ADDR_LEN,
+  normalizeCustomCategories,
+  parseStoredCategory,
+  parseTransportNote,
+  saveCustomCategories,
+} from '../utils/categories';
 import {
   EMPTY_PIN_CONFIG,
   generateSaltHex,
@@ -94,9 +114,209 @@ const PIN_SCOPE_KEY = 'moneyTrackerPinScope_local';
 const DEVICE_ID_KEY = 'moneyTrackerDeviceId_local';
 const PENDING_OPS_KEY = 'moneyTrackerPendingOps_local';
 const SYNC_META_KEY = 'moneyTrackerSyncMeta_local';
+const NOTES_KEY = 'moneyTrackerNotes_local';
+const PIN_LOCKOUT_KEY = 'moneyTrackerPinLockout_local';
+const DRIVE_DOC_KEY = 'moneyTrackerDriveDoc_local';
+const DRIVE_DIRTY_KEY = 'moneyTrackerDriveDirty_local';
+const DRIVE_LAST_SYNC_KEY = 'moneyTrackerDriveLastSync_local';
+const PIN_GRANT_TTL_MS = 3 * 60 * 1000;
+
+function readDriveDirty(): boolean {
+  try {
+    return localStorage.getItem(DRIVE_DIRTY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveDriveDirty(dirty: boolean) {
+  try {
+    if (dirty) localStorage.setItem(DRIVE_DIRTY_KEY, '1');
+    else localStorage.removeItem(DRIVE_DIRTY_KEY);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readDriveLastSyncMs(): number {
+  try {
+    const raw = Number(localStorage.getItem(DRIVE_LAST_SYNC_KEY) || 0);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveDriveLastSyncMs(ms: number) {
+  try {
+    if (ms > 0) localStorage.setItem(DRIVE_LAST_SYNC_KEY, String(Math.floor(ms)));
+    else localStorage.removeItem(DRIVE_LAST_SYNC_KEY);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function readLocalDriveDoc(
+  deviceId: string,
+  legacyData: TrackerData,
+  legacyNotes: NoteItem[],
+  legacyCats: string[]
+): DriveSyncDocument {
+  try {
+    const raw = localStorage.getItem(DRIVE_DOC_KEY);
+    if (raw) {
+      return sanitizeSyncDocument(JSON.parse(raw), deviceId);
+    }
+  } catch {
+    // Fall through to seed from legacy local cache
+  }
+  const seeded = createEmptySyncDocument(deviceId);
+  const now = Date.now();
+  let histAdd = 0;
+  let histSpent = 0;
+  for (const item of legacyData.history) {
+    const amt = round2(Number(item.amount || 0));
+    if (!Number.isFinite(amt) || amt <= 0) continue;
+    const id =
+      item.id && /^[a-zA-Z0-9_\-]{3,120}$/.test(item.id)
+        ? item.id
+        : `tx_${item.createdAtMs || now}_${Math.random().toString(36).slice(2, 8)}`;
+    const mode: 'add' | 'expense' = item.mode === 'add' ? 'add' : 'expense';
+    if (mode === 'add') histAdd = round2(histAdd + amt);
+    else histSpent = round2(histSpent + amt);
+    const ts = item.createdAtMs && Number.isFinite(item.createdAtMs) ? item.createdAtMs : now;
+    seeded.transactions[id] = {
+      id,
+      mode,
+      amount: amt,
+      category: mode === 'expense' ? String(item.category || '').slice(0, 60) : '',
+      note: String(item.note || '').slice(0, 500),
+      date: String(item.date || '').slice(0, 60),
+      createdAtMs: ts,
+      updatedMs: ts,
+      deviceId,
+    };
+  }
+  // Preserve historical totals from pre-migration / older-than-6-month entries.
+  const anchorIncome = Math.max(0, round2(Number(legacyData.income || 0) - histAdd));
+  const anchorSpent = Math.max(0, round2(Number(legacyData.spent || 0) - histSpent));
+  seeded.anchor = {
+    income: clampBalance(anchorIncome),
+    spent: clampBalance(anchorSpent),
+    updatedMs: anchorIncome > 0 || anchorSpent > 0 ? now : 0,
+    deviceId,
+  };
+  for (const n of legacyNotes) {
+    if (!n?.id || !/^[a-zA-Z0-9_\-]{3,120}$/.test(n.id)) continue;
+    seeded.notes[n.id] = {
+      id: n.id,
+      title: String(n.title || 'Untitled Note').slice(0, 120),
+      body: String(n.body || '').slice(0, 5000),
+      updatedAt: String(n.updatedAt || '').slice(0, 60),
+      updatedMs: n.updatedMs || now,
+      deviceId,
+    };
+  }
+  for (const cat of legacyCats) {
+    const cleaned = cat.replace(/\s+/g, ' ').trim().slice(0, MAX_CATEGORY_LEN);
+    if (!cleaned) continue;
+    seeded.categories[cleaned.toLowerCase()] = {
+      name: cleaned,
+      addedMs: now,
+      updatedMs: now,
+      deviceId,
+    };
+  }
+  seeded.profile = {
+    name: String(legacyData.profile?.name || '').trim().slice(0, 80),
+    contact: String(legacyData.profile?.contact || '').trim().slice(0, 120),
+    updatedMs: legacyData.profile?.name || legacyData.profile?.contact ? now : 0,
+    deviceId,
+  };
+  const safePin = normalizePinConfig(legacyData.pinLock);
+  seeded.pinLock = {
+    ...safePin,
+    updatedMs: safePin.pinEnabled || safePin.pinQuestion ? now : 0,
+    deviceId,
+  };
+  return seeded;
+}
+
+function saveLocalDriveDoc(doc: DriveSyncDocument) {
+  try {
+    localStorage.setItem(DRIVE_DOC_KEY, JSON.stringify(doc));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadPinLockout(): { fails: number; until: number; strikes: number } {
+  try {
+    const raw = localStorage.getItem(PIN_LOCKOUT_KEY);
+    if (!raw) return { fails: 0, until: 0, strikes: 0 };
+    const p = JSON.parse(raw);
+    const fails = typeof p?.fails === 'number' && p.fails >= 0 && p.fails < 5 ? Math.floor(p.fails) : 0;
+    const until = typeof p?.until === 'number' && Number.isFinite(p.until) ? Math.max(0, p.until) : 0;
+    const strikes = typeof p?.strikes === 'number' && p.strikes >= 0 ? Math.min(5, Math.floor(p.strikes)) : 0;
+    return { fails, until: until > Date.now() ? until : 0, strikes };
+  } catch {
+    return { fails: 0, until: 0, strikes: 0 };
+  }
+}
+
+function savePinLockout(fails: number, until: number, strikes: number) {
+  try {
+    localStorage.setItem(PIN_LOCKOUT_KEY, JSON.stringify({ fails, until, strikes }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadLocalNotes(): NoteItem[] {
+  try {
+    const raw = localStorage.getItem(NOTES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const items: NoteItem[] = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object') continue;
+      const body: string = typeof entry.body === 'string' ? entry.body.slice(0, 5000) : '';
+      const rawTitle: string =
+        typeof entry.title === 'string' ? entry.title.trim().slice(0, 120) : '';
+      if (!rawTitle && !body.trim()) continue;
+      const firstLine = (body.split('\n').find((l: string) => l.trim()) || '').trim().slice(0, 48);
+      const updatedMs =
+        typeof entry.updatedMs === 'number' && Number.isFinite(entry.updatedMs)
+          ? entry.updatedMs
+          : Date.now();
+      const id =
+        typeof entry.id === 'string' && entry.id.trim()
+          ? entry.id.trim()
+          : `note_${updatedMs}_${Math.random().toString(36).slice(2, 8)}`;
+      const updatedAt =
+        typeof entry.updatedAt === 'string' && entry.updatedAt.trim()
+          ? entry.updatedAt
+          : getDhakaTimestamp();
+      items.push({
+        id,
+        title: rawTitle || firstLine || 'Untitled Note',
+        body,
+        updatedAt,
+        updatedMs,
+      });
+    }
+    items.sort((a, b) => b.updatedMs - a.updatedMs);
+    return items;
+  } catch {
+    return [];
+  }
+}
 
 interface PendingOp {
   id: string;
+  opType?: 'create' | 'edit' | 'delete';
+  txId?: string;
   mode: 'add' | 'expense';
   amount: number;
   category: string;
@@ -110,6 +330,7 @@ interface PendingOp {
 interface SyncMeta {
   syncVersion: number;
   firstWinsMode: boolean;
+  policyVersion?: number;
 }
 
 function getOrCreateDeviceId(): string {
@@ -121,17 +342,6 @@ function getOrCreateDeviceId(): string {
     return created;
   } catch {
     return `dev_${Date.now().toString(36)}`;
-  }
-}
-
-function getDeviceLabel(): string {
-  try {
-    const ua = navigator.userAgent || '';
-    if (/Android/i.test(ua)) return 'Android Browser';
-    if (/iPhone|iPad/i.test(ua)) return 'Mobile Web';
-    return 'Web Browser';
-  } catch {
-    return 'Web Browser';
   }
 }
 
@@ -151,8 +361,7 @@ function readPendingOps(): PendingOp[] {
         typeof op.id === 'string' &&
         /^[a-zA-Z0-9_\-]+$/.test(op.id) &&
         (op.mode === 'add' || op.mode === 'expense') &&
-        Number.isFinite(Number(op.amount)) &&
-        Number(op.amount) > 0
+        (op.opType === 'delete' || (Number.isFinite(Number(op.amount)) && Number(op.amount) > 0))
     );
   } catch {
     return [];
@@ -172,15 +381,18 @@ function readSyncMeta(): SyncMeta {
     const raw = localStorage.getItem(SYNC_META_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const pv = Number(parsed?.policyVersion) || 1;
       return {
         syncVersion: Math.max(0, Math.floor(Number(parsed?.syncVersion) || 0)),
-        firstWinsMode: parsed?.firstWinsMode !== false,
+        // Migrate legacy default (v1) to equal multi-phone merge (false) so no phone's entries get dropped.
+        firstWinsMode: pv >= 2 ? parsed?.firstWinsMode === true : false,
+        policyVersion: 2,
       };
     }
   } catch {
     // Ignore storage read errors
   }
-  return { syncVersion: 0, firstWinsMode: true };
+  return { syncVersion: 0, firstWinsMode: false, policyVersion: 2 };
 }
 
 function saveSyncMeta(meta: SyncMeta) {
@@ -190,6 +402,7 @@ function saveSyncMeta(meta: SyncMeta) {
       JSON.stringify({
         syncVersion: Math.max(0, Math.floor(Number(meta.syncVersion) || 0)),
         firstWinsMode: Boolean(meta.firstWinsMode),
+        policyVersion: 2,
       })
     );
   } catch {
@@ -202,40 +415,78 @@ function applyPendingOverlay(
   ops: PendingOp[]
 ): { balance: number; income: number; spent: number; history: TransactionItem[] } {
   if (!ops.length) return base;
-  const knownIds = new Set(base.history.map((h) => h.id).filter(Boolean));
   let balance = base.balance;
   let income = base.income;
   let spent = base.spent;
-  const overlaidItems: TransactionItem[] = [];
+  let history = base.history.map((item) => ({ ...item }));
+  let changed = false;
 
   for (const op of ops) {
-    if (knownIds.has(op.id)) continue;
-    if (op.mode === 'add') {
-      balance = round2(balance + op.amount);
-      income = round2(income + op.amount);
-    } else {
-      balance = Math.max(0, round2(balance - op.amount));
-      spent = round2(spent + op.amount);
+    const kind = op.opType || 'create';
+    if (kind === 'create') {
+      if (history.some((h) => h.id === op.id)) continue;
+      if (op.mode === 'add') {
+        balance = round2(balance + op.amount);
+        income = round2(income + op.amount);
+      } else {
+        balance = Math.max(0, round2(balance - op.amount));
+        spent = round2(spent + op.amount);
+      }
+      history.push({
+        id: op.id,
+        mode: op.mode,
+        amount: op.amount,
+        category: op.mode === 'expense' ? op.category : undefined,
+        note: op.note,
+        date: op.dateLabel,
+        createdAtMs: op.clientCreatedAtMs,
+      });
+      changed = true;
+    } else if (kind === 'edit') {
+      const targetId = op.txId || op.id;
+      const idx = history.findIndex((h) => h.id === targetId);
+      if (idx === -1) continue;
+      const prev = history[idx];
+      const delta = round2(op.amount - prev.amount);
+      if (prev.mode === 'add') {
+        balance = Math.max(0, round2(balance + delta));
+        income = Math.max(0, round2(income + delta));
+      } else {
+        balance = Math.max(0, round2(balance - delta));
+        spent = Math.max(0, round2(spent + delta));
+      }
+      history[idx] = {
+        ...prev,
+        amount: op.amount,
+        category: prev.mode === 'expense' ? op.category : undefined,
+        note: op.note,
+        date: op.dateLabel,
+      };
+      changed = true;
+    } else if (kind === 'delete') {
+      const targetId = op.txId || op.id;
+      const idx = history.findIndex((h) => h.id === targetId);
+      if (idx === -1) continue;
+      const prev = history[idx];
+      if (prev.mode === 'add') {
+        balance = Math.max(0, round2(balance - prev.amount));
+        income = Math.max(0, round2(income - prev.amount));
+      } else {
+        balance = round2(balance + prev.amount);
+        spent = Math.max(0, round2(spent - prev.amount));
+      }
+      history.splice(idx, 1);
+      changed = true;
     }
-    overlaidItems.push({
-      id: op.id,
-      mode: op.mode,
-      amount: op.amount,
-      category: op.mode === 'expense' ? op.category : undefined,
-      note: op.note,
-      date: op.dateLabel,
-      createdAtMs: op.clientCreatedAtMs,
-    });
   }
 
-  if (!overlaidItems.length) return base;
-  const mergedHistory = [...overlaidItems.reverse(), ...base.history];
-  mergedHistory.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  if (!changed) return base;
+  history.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
   return {
     balance: clampBalance(balance),
     income: clampBalance(income),
     spent: clampBalance(spent),
-    history: mergedHistory,
+    history,
   };
 }
 
@@ -267,42 +518,6 @@ function savePinScope(scope: PinScope) {
     // Ignore storage quota errors
   }
 }
-const CATEGORIES = [
-  'Fuel',
-  'House Rent',
-  'Electricity Bill',
-  'Groceries',
-  'Mini Spends',
-];
-
-const CATEGORY_ACCENT: Record<string, { dot: string; chipLight: string; chipDark: string }> = {
-  Fuel: {
-    dot: 'bg-amber-500',
-    chipLight: 'bg-amber-50 text-amber-700 border-amber-200',
-    chipDark: 'bg-amber-500/15 text-amber-300 border-amber-500/25',
-  },
-  'House Rent': {
-    dot: 'bg-indigo-500',
-    chipLight: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    chipDark: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/25',
-  },
-  'Electricity Bill': {
-    dot: 'bg-sky-500',
-    chipLight: 'bg-sky-50 text-sky-700 border-sky-200',
-    chipDark: 'bg-sky-500/15 text-sky-300 border-sky-500/25',
-  },
-  Groceries: {
-    dot: 'bg-emerald-500',
-    chipLight: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    chipDark: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25',
-  },
-  'Mini Spends': {
-    dot: 'bg-violet-500',
-    chipLight: 'bg-violet-50 text-violet-700 border-violet-200',
-    chipDark: 'bg-violet-500/15 text-violet-300 border-violet-500/25',
-  },
-};
-
 const EMPTY_DATA: TrackerData = {
   balance: 0,
   income: 0,
@@ -363,6 +578,141 @@ function getDhakaTimestamp(customDate?: string, customTime?: string): string {
     minute: '2-digit',
     hour12: true,
   });
+}
+
+const MONTH_NAME_MAP: Record<string, string> = {
+  jan: '01',
+  feb: '02',
+  mar: '03',
+  apr: '04',
+  may: '05',
+  jun: '06',
+  jul: '07',
+  aug: '08',
+  sep: '09',
+  oct: '10',
+  nov: '11',
+  dec: '12',
+};
+
+const FULL_MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+const SHORT_MONTH_NAMES = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function parseTxDateParts(dateLabel?: string, fallbackMs?: number): { date: string; time: string } {
+  if (dateLabel) {
+    const match = String(dateLabel)
+      .trim()
+      .match(/^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})(?:,\s*(\d{1,2}):(\d{2})\s*(am|pm)?)?/i);
+    if (match) {
+      const dd = match[1].padStart(2, '0');
+      const monKey = match[2].slice(0, 3).toLowerCase();
+      const mm = MONTH_NAME_MAP[monKey];
+      const yyyy = match[3];
+      if (mm) {
+        let hour = match[4] ? Number(match[4]) : 12;
+        const minute = match[5] ? match[5].padStart(2, '0') : '00';
+        const mer = (match[6] || '').toLowerCase();
+        if (mer === 'pm' && hour < 12) hour += 12;
+        if (mer === 'am' && hour === 12) hour = 0;
+        const hh = String(Math.max(0, Math.min(23, hour))).padStart(2, '0');
+        return { date: `${yyyy}-${mm}-${dd}`, time: `${hh}:${minute}` };
+      }
+    }
+  }
+  if (fallbackMs && Number.isFinite(fallbackMs)) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Dhaka',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+      }).formatToParts(new Date(fallbackMs));
+      const get = (t: string) => parts.find((p) => p.type === t)?.value || '';
+      const h = get('hour') === '24' ? '00' : get('hour');
+      return { date: `${get('year')}-${get('month')}-${get('day')}`, time: `${h}:${get('minute')}` };
+    } catch {
+      // Fallback below
+    }
+  }
+  return getDhakaNowParts();
+}
+
+function getMonthKeyFromTx(tx: TransactionItem): string {
+  const parts = parseTxDateParts(tx.date, tx.createdAtMs);
+  return parts.date.slice(0, 7);
+}
+
+function formatMonthHeading(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const mIdx = Number(mStr) - 1;
+  if (!yStr || mIdx < 0 || mIdx > 11) return monthKey;
+  return `${FULL_MONTH_NAMES[mIdx]} ${yStr}`;
+}
+
+function formatMonthShort(monthKey: string): string {
+  const [yStr, mStr] = monthKey.split('-');
+  const mIdx = Number(mStr) - 1;
+  if (!yStr || mIdx < 0 || mIdx > 11) return monthKey;
+  return `${SHORT_MONTH_NAMES[mIdx]} ${yStr}`;
+}
+
+function getRollingSixMonthCutoff(): string {
+  const nowParts = getDhakaNowParts();
+  const [curYear, curMonth] = nowParts.date.split('-').map(Number);
+  // Keep current month + previous 5 calendar months (6 months total).
+  // Example: Jan -> keeps Aug..Jan (removes Jul); Feb -> keeps Sep..Feb (removes Aug).
+  const d = new Date(Date.UTC(curYear, curMonth - 1 - 5, 1));
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+function isTxExpired(tx: TransactionItem, cutoffMonth: string): boolean {
+  const mk = getMonthKeyFromTx(tx);
+  return /^\d{4}-\d{2}$/.test(mk) && mk < cutoffMonth;
+}
+
+function getMonthOptions(): string[] {
+  const keys: string[] = [];
+  const nowParts = getDhakaNowParts();
+  const [curYear, curMonth] = nowParts.date.split('-').map(Number);
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(Date.UTC(curYear, curMonth - 1 - i, 1));
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+    keys.push(`${y}-${m}`);
+  }
+  return keys;
 }
 
 function normalizePinConfig(raw: unknown): PinConfig {
@@ -501,7 +851,7 @@ function clampBalance(v: number): number {
 
 type PageTab = 'home' | 'history';
 type FilterTab = 'All' | 'Added' | 'Expense';
-type SyncState = 'offline' | 'syncing' | 'synced' | 'error';
+type SyncState = 'offline' | 'syncing' | 'synced' | 'needs_reconnect' | 'error';
 type PinMode = 'idle' | 'set' | 'change' | 'disable';
 
 export function MoneyTrackerPreview() {
@@ -511,6 +861,7 @@ export function MoneyTrackerPreview() {
   const [page, setPage] = useState<PageTab>('home');
   const [filter, setFilter] = useState<FilterTab>('All');
   const [addOpen, setAddOpen] = useState(false);
+  const [balanceAction, setBalanceAction] = useState<'add' | 'less'>('add');
 
   const [addAmount, setAddAmount] = useState('');
   const [addDate, setAddDate] = useState(() => getDhakaNowParts().date);
@@ -519,22 +870,185 @@ export function MoneyTrackerPreview() {
   const [addError, setAddError] = useState('');
 
   const [expenseAmount, setExpenseAmount] = useState('');
+  const [customCategories, setCustomCategories] = useState<string[]>(() =>
+    loadCustomCategories()
+  );
+  const allCategories = [...DEFAULT_CATEGORIES, ...customCategories];
   const [category, setCategory] = useState('');
+  const [bazarSub, setBazarSub] = useState('');
+  const [transportStart, setTransportStart] = useState('');
+  const [transportDest, setTransportDest] = useState('');
+  const [customCatOpen, setCustomCatOpen] = useState(false);
+  const [customCatInput, setCustomCatInput] = useState('');
+  const [customCatError, setCustomCatError] = useState('');
   const [expenseDate, setExpenseDate] = useState(() => getDhakaNowParts().date);
   const [expenseTime, setExpenseTime] = useState(() => getDhakaNowParts().time);
   const [expenseNote, setExpenseNote] = useState('');
   const [expenseError, setExpenseError] = useState('');
 
+  const addCustomCategory = (rawValue: string, target: 'add' | 'edit') => {
+    const cleaned = rawValue.replace(/\s+/g, ' ').trim().slice(0, MAX_CATEGORY_LEN);
+    const setErr = target === 'add' ? setCustomCatError : setEditCustomCatError;
+    if (!cleaned) {
+      setErr('Enter a category name.');
+      return;
+    }
+    const lower = cleaned.toLowerCase();
+    if (lower.startsWith('bazar - ') || lower === '__custom__') {
+      setErr('Choose a different category name.');
+      return;
+    }
+    const existingDefault = DEFAULT_CATEGORIES.find((c) => c.toLowerCase() === lower);
+    if (existingDefault) {
+      if (target === 'add') {
+        setCategory(existingDefault);
+        setCustomCatOpen(false);
+        setCustomCatInput('');
+        setCustomCatError('');
+        setExpenseError('');
+      } else {
+        setEditCategory(existingDefault);
+        setEditCustomCatOpen(false);
+        setEditCustomCatInput('');
+        setEditCustomCatError('');
+        setEditError('');
+      }
+      return;
+    }
+    const existingCustom = customCategories.find((c) => c.toLowerCase() === lower);
+    if (existingCustom) {
+      if (target === 'add') {
+        setCategory(existingCustom);
+        setCustomCatOpen(false);
+        setCustomCatInput('');
+        setCustomCatError('');
+        setExpenseError('');
+      } else {
+        setEditCategory(existingCustom);
+        setEditCustomCatOpen(false);
+        setEditCustomCatInput('');
+        setEditCustomCatError('');
+        setEditError('');
+      }
+      return;
+    }
+    if (customCategories.length >= MAX_CUSTOM_CATEGORIES) {
+      setErr(`Maximum ${MAX_CUSTOM_CATEGORIES} custom categories allowed.`);
+      return;
+    }
+    const next = [...customCategories, cleaned];
+    setCustomCategories(next);
+    saveCustomCategories(next);
+    void syncCustomCategoryChange('add', cleaned);
+    if (target === 'add') {
+      setCategory(cleaned);
+      setBazarSub('');
+      setCustomCatOpen(false);
+      setCustomCatInput('');
+      setCustomCatError('');
+      setExpenseError('');
+    } else {
+      setEditCategory(cleaned);
+      setEditBazarSub('');
+      setEditCustomCatOpen(false);
+      setEditCustomCatInput('');
+      setEditCustomCatError('');
+      setEditError('');
+    }
+  };
+
+  const removeCustomCategory = (name: string) => {
+    const next = customCategories.filter((c) => c !== name);
+    setCustomCategories(next);
+    saveCustomCategories(next);
+    void syncCustomCategoryChange('remove', name);
+    if (category === name) setCategory('');
+    if (editCategory === name) setEditCategory('');
+  };
+
   const [notice, setNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [notes, setNotes] = useState<NoteItem[]>(() => loadLocalNotes());
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(THEME_KEY) === 'dark';
+      return localStorage.getItem(THEME_KEY) !== 'light';
     } catch {
-      return false;
+      return true;
     }
   });
+
+  const handleSaveNote = (input: { id: string | null; title: string; body: string }): string => {
+    const body = input.body.slice(0, 5000);
+    const rawTitle = input.title.trim().slice(0, 120);
+    const firstLine = (body.split('\n').find((l) => l.trim()) || '').trim().slice(0, 48);
+    const title = rawTitle || firstLine || 'Untitled Note';
+    const updatedAt = getDhakaTimestamp();
+    const updatedMs = Date.now();
+    const savedId =
+      input.id && input.id.trim()
+        ? input.id.trim()
+        : `note_${updatedMs}_${Math.random().toString(36).slice(2, 8)}`;
+
+    setNotes((prev) => {
+      const exists = prev.some((n) => n.id === savedId);
+      const next = exists
+        ? prev.map((n) => (n.id === savedId ? { ...n, title, body, updatedAt, updatedMs } : n))
+        : [{ id: savedId, title, body, updatedAt, updatedMs }, ...prev];
+      next.sort((a, b) => b.updatedMs - a.updatedMs);
+      try {
+        localStorage.setItem(NOTES_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+
+    if (/^[a-zA-Z0-9_\-]{3,120}$/.test(savedId)) {
+      mutateDriveDoc((doc) => {
+        doc.notes[savedId] = {
+          id: savedId,
+          title,
+          body,
+          updatedAt: updatedAt.slice(0, 60),
+          updatedMs,
+          deviceId: deviceIdRef.current,
+        };
+      });
+    }
+
+    return savedId;
+  };
+
+  const handleDeleteNote = (id: string) => {
+    setNotes((prev) => {
+      const next = prev.filter((n) => n.id !== id);
+      try {
+        localStorage.setItem(NOTES_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+
+    if (/^[a-zA-Z0-9_\-]{3,120}$/.test(id)) {
+      const nowMs = Date.now();
+      mutateDriveDoc((doc) => {
+        const existing = doc.notes[id];
+        doc.notes[id] = {
+          id,
+          title: existing?.title || 'Deleted Note',
+          body: '',
+          updatedAt: getDhakaTimestamp().slice(0, 60),
+          updatedMs: nowMs,
+          deviceId: deviceIdRef.current,
+          deletedAtMs: nowMs,
+        };
+      });
+    }
+  };
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileName, setProfileName] = useState(initialStored.current.profile?.name || '');
   const [profileContact, setProfileContact] = useState(
@@ -547,10 +1061,12 @@ export function MoneyTrackerPreview() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [syncState, setSyncState] = useState<SyncState>('offline');
+  const [driveConnected, setDriveConnected] = useState<boolean>(() => Boolean(getDriveAccessToken()));
+  const [driveLastSyncMs, setDriveLastSyncMs] = useState<number>(() => readDriveLastSyncMs());
+  const [confirmResetDriveOpen, setConfirmResetDriveOpen] = useState(false);
+  const [resetDriveBusy, setResetDriveBusy] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [accountError, setAccountError] = useState('');
-  const [needsCloudInit, setNeedsCloudInit] = useState(false);
-  const [cloudReady, setCloudReady] = useState(false);
   const [savingTx, setSavingTx] = useState(false);
   const [online, setOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
@@ -567,39 +1083,150 @@ export function MoneyTrackerPreview() {
   });
   const [pendingOps, setPendingOps] = useState<PendingOp[]>(() => readPendingOps());
   const [firstWinsMode, setFirstWinsMode] = useState<boolean>(() => readSyncMeta().firstWinsMode);
-  const [sessionBlocked, setSessionBlocked] = useState<{ active: boolean; deviceLabel: string }>({
-    active: false,
-    deviceLabel: '',
-  });
-  const [sessionBusy, setSessionBusy] = useState(false);
   const deviceIdRef = useRef<string>(getOrCreateDeviceId());
-  const deviceLabelRef = useRef<string>(getDeviceLabel());
   const pendingOpsRef = useRef<PendingOp[]>(pendingOps);
   pendingOpsRef.current = pendingOps;
   const firstWinsRef = useRef<boolean>(firstWinsMode);
   firstWinsRef.current = firstWinsMode;
   const syncVersionRef = useRef<number>(readSyncMeta().syncVersion);
   const flushInFlightRef = useRef(false);
-  const cloudBaseRef = useRef<{
-    balance: number;
-    income: number;
-    spent: number;
-    history: TransactionItem[];
-  }>({
-    balance: initialStored.current.balance,
-    income: initialStored.current.income,
-    spent: initialStored.current.spent,
-    history: initialStored.current.history,
-  });
+  const syncQueuedRef = useRef(false);
+  const driveDocRef = useRef<DriveSyncDocument>(
+    readLocalDriveDoc(deviceIdRef.current, initialStored.current, notes, customCategories)
+  );
+  const driveDirtyRef = useRef<boolean>(readDriveDirty());
   const userRef = useRef<FirebaseUser | null>(user);
   userRef.current = user;
   const onlineRef = useRef<boolean>(online);
   onlineRef.current = online;
-  const sessionBlockedRef = useRef<boolean>(sessionBlocked.active);
-  sessionBlockedRef.current = sessionBlocked.active;
-  const cloudInitInFlightRef = useRef(false);
+  const customCategoriesRef = useRef<string[]>(customCategories);
+  customCategoriesRef.current = customCategories;
+  const notesRef = useRef<NoteItem[]>(notes);
+  notesRef.current = notes;
   const dataRef = useRef<TrackerData>(data);
   dataRef.current = data;
+
+  function applyDriveDocToUi(merged: DriveSyncDocument) {
+    const cutoff = getRollingSixMonthCutoff();
+    const activeTxs = extractActiveTransactions(merged).filter(
+      (tx) => !isTxExpired({ id: tx.id, mode: tx.mode, amount: tx.amount, category: tx.category, note: tx.note, date: tx.date, createdAtMs: tx.createdAtMs }, cutoff)
+    );
+    const totals = computeTotalsFromSyncDoc(merged);
+    const history: TransactionItem[] = activeTxs.map((t) => ({
+      id: t.id,
+      mode: t.mode,
+      amount: t.amount,
+      ...(t.mode === 'expense' && t.category ? { category: t.category } : {}),
+      note: t.note,
+      date: t.date,
+      createdAtMs: t.createdAtMs,
+    }));
+
+    const localPhoto = dataRef.current.profile?.photo || readLocalPhoto();
+    const nextPin = normalizePinConfig(merged.pinLock);
+    const nextData: TrackerData = {
+      balance: totals.balance,
+      income: totals.income,
+      spent: totals.spent,
+      history,
+      profile: {
+        name: merged.profile.name || dataRef.current.profile?.name || '',
+        contact: merged.profile.contact || dataRef.current.profile?.contact || '',
+        photo: localPhoto,
+      },
+      pinLock: nextPin,
+    };
+    dataRef.current = nextData;
+    setData(nextData);
+    writeLocalCache(nextData);
+
+    const nextNotes: NoteItem[] = extractActiveNotes(merged).map((n) => ({
+      id: n.id,
+      title: n.title,
+      body: n.body,
+      updatedAt: n.updatedAt || getDhakaTimestamp(),
+      updatedMs: n.updatedMs || Date.now(),
+    }));
+    notesRef.current = nextNotes;
+    setNotes(nextNotes);
+    try {
+      localStorage.setItem(NOTES_KEY, JSON.stringify(nextNotes));
+    } catch {
+      // Ignore storage quota errors
+    }
+
+    const nextCats = extractActiveCategories(merged);
+    customCategoriesRef.current = nextCats;
+    setCustomCategories(nextCats);
+    saveCustomCategories(nextCats);
+
+    const activeUid = userRef.current?.uid;
+    if (
+      activeUid &&
+      isPinConfigActive(nextPin) &&
+      pinScopeRef.current.lockApp &&
+      unlockedUidRef.current !== activeUid
+    ) {
+      pinPurposeRef.current = 'app';
+      setIsLocked(true);
+    }
+  }
+
+  function mutateDriveDoc(mutator: (doc: DriveSyncDocument) => void, triggerSync = true) {
+    const nextDoc: DriveSyncDocument = {
+      ...driveDocRef.current,
+      anchor: { ...driveDocRef.current.anchor },
+      prunedTxIds: [...driveDocRef.current.prunedTxIds],
+      transactions: { ...driveDocRef.current.transactions },
+      notes: { ...driveDocRef.current.notes },
+      categories: { ...driveDocRef.current.categories },
+      profile: { ...driveDocRef.current.profile },
+      pinLock: { ...driveDocRef.current.pinLock },
+    };
+    mutator(nextDoc);
+    nextDoc.updatedAtMs = Date.now();
+    nextDoc.updatedByDevice = deviceIdRef.current;
+    driveDocRef.current = nextDoc;
+    saveLocalDriveDoc(nextDoc);
+    driveDirtyRef.current = true;
+    saveDriveDirty(true);
+
+    if (triggerSync && userRef.current && onlineRef.current && getDriveAccessToken()) {
+      void flushPendingQueue(false);
+    } else if (userRef.current && !onlineRef.current) {
+      setSyncState('offline');
+    } else if (userRef.current && !getDriveAccessToken()) {
+      setDriveConnected(false);
+      setSyncState('needs_reconnect');
+    }
+  }
+
+  async function syncCustomCategoryChange(action: 'add' | 'remove', catName: string) {
+    const cleaned = catName.replace(/\s+/g, ' ').trim().slice(0, MAX_CATEGORY_LEN);
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+    const nowMs = Date.now();
+    mutateDriveDoc((doc) => {
+      if (action === 'add') {
+        const prev = doc.categories[key];
+        doc.categories[key] = {
+          name: cleaned,
+          addedMs: prev && !prev.deletedAtMs ? prev.addedMs : nowMs,
+          updatedMs: nowMs,
+          deviceId: deviceIdRef.current,
+        };
+      } else {
+        const prev = doc.categories[key];
+        doc.categories[key] = {
+          name: prev?.name || cleaned,
+          addedMs: prev?.addedMs || nowMs,
+          updatedMs: nowMs,
+          deviceId: deviceIdRef.current,
+          deletedAtMs: nowMs,
+        };
+      }
+    });
+  }
 
   // PIN Lock state
   const [pinScope, setPinScope] = useState<PinScope>(() => readPinScope());
@@ -622,8 +1249,9 @@ export function MoneyTrackerPreview() {
   const unlockedUidRef = useRef<string | null>(null);
   const [pinEntry, setPinEntry] = useState('');
   const [pinUnlockError, setPinUnlockError] = useState('');
-  const [failedAttempts, setFailedAttempts] = useState(0);
-  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [failedAttempts, setFailedAttempts] = useState(() => loadPinLockout().fails);
+  const [cooldownUntil, setCooldownUntil] = useState(() => loadPinLockout().until);
+  const pinStrikesRef = useRef<number>(loadPinLockout().strikes);
   const [cooldownLeft, setCooldownLeft] = useState(0);
   const [lockView, setLockView] = useState<'keypad' | 'forgot' | 'newPin'>('keypad');
   const [pinShake, setPinShake] = useState(false);
@@ -636,7 +1264,67 @@ export function MoneyTrackerPreview() {
   const [forgotQaBusy, setForgotQaBusy] = useState(false);
   const verifySeqRef = useRef(0);
   const clearPinTimerRef = useRef<number | null>(null);
-  const pinPurposeRef = useRef<'app' | 'balance'>('app');
+  const pinPurposeRef = useRef<'app' | 'balance' | 'editTx' | 'deleteTx' | 'resetDrive'>('app');
+  const pinGrantRef = useRef<{
+    purpose: 'balance' | 'editTx' | 'deleteTx' | 'resetDrive';
+    txId?: string;
+    expiresAt: number;
+  } | null>(null);
+  const [pinPopupTitle, setPinPopupTitle] = useState('PIN to Edit Balance');
+  const pendingTxTargetRef = useRef<TransactionItem | null>(null);
+
+  function issuePinGrant(
+    purpose: 'balance' | 'editTx' | 'deleteTx' | 'resetDrive',
+    txId?: string
+  ) {
+    pinGrantRef.current = {
+      purpose,
+      txId,
+      expiresAt: Date.now() + PIN_GRANT_TTL_MS,
+    };
+  }
+
+  function clearPinGrant() {
+    pinGrantRef.current = null;
+  }
+
+  function consumePinGrant(
+    purpose: 'balance' | 'editTx' | 'deleteTx' | 'resetDrive',
+    txId?: string
+  ): boolean {
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      pinGrantRef.current = null;
+      return false;
+    }
+    const g = pinGrantRef.current;
+    pinGrantRef.current = null;
+    if (!g) return false;
+    if (g.purpose !== purpose) return false;
+    if (Date.now() > g.expiresAt) return false;
+    if ((purpose === 'editTx' || purpose === 'deleteTx') && g.txId !== txId) return false;
+    return true;
+  }
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  const [activeMonthKey, setActiveMonthKey] = useState<string>(() =>
+    getDhakaNowParts().date.slice(0, 7)
+  );
+  const pruningIdsRef = useRef<Set<string>>(new Set());
+  const [pinRequiredModalOpen, setPinRequiredModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
+  const [editAmount, setEditAmount] = useState('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editBazarSub, setEditBazarSub] = useState('');
+  const [editTransportStart, setEditTransportStart] = useState('');
+  const [editTransportDest, setEditTransportDest] = useState('');
+  const [editCustomCatOpen, setEditCustomCatOpen] = useState(false);
+  const [editCustomCatInput, setEditCustomCatInput] = useState('');
+  const [editCustomCatError, setEditCustomCatError] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [editError, setEditError] = useState('');
+  const [deletingTx, setDeletingTx] = useState<TransactionItem | null>(null);
+  const [deleteError, setDeleteError] = useState('');
 
   // PIN Settings form state inside Profile Modal
   const [pinMode, setPinMode] = useState<PinMode>('idle');
@@ -681,7 +1369,83 @@ export function MoneyTrackerPreview() {
     };
   }, []);
 
-  // Track Wi-Fi / Mobile Data online/offline status & auto-flush queued entries
+  // Keep rolling 6-month history window automatically up to date across month rollovers
+  useEffect(() => {
+    const runLocalRolloverPrune = () => {
+      const nowMonth = getDhakaNowParts().date.slice(0, 7);
+      const cutoff = getRollingSixMonthCutoff();
+      setActiveMonthKey((prev) => (prev === nowMonth ? prev : nowMonth));
+      setSelectedMonth((prev) => (prev !== 'all' && prev < cutoff ? 'all' : prev));
+
+      const currentHistory = dataRef.current.history;
+      const kept = currentHistory.filter((tx) => !isTxExpired(tx, cutoff));
+      if (kept.length !== currentHistory.length) {
+        // Archive expired history rows into the Drive sync anchor so totals never change.
+        const expired = currentHistory.filter((tx) => isTxExpired(tx, cutoff));
+        mutateDriveDoc((syncDoc) => {
+          const prunedSet = new Set(syncDoc.prunedTxIds);
+          let addDelta = 0;
+          let spentDelta = 0;
+          const addedIds: string[] = [];
+          for (const tx of expired) {
+            if (!tx.id || prunedSet.has(tx.id)) continue;
+            if (tx.mode === 'add') addDelta = round2(addDelta + tx.amount);
+            else spentDelta = round2(spentDelta + tx.amount);
+            delete syncDoc.transactions[tx.id];
+            addedIds.push(tx.id);
+          }
+          if (addedIds.length > 0) {
+            syncDoc.anchor = {
+              income: clampBalance(round2(syncDoc.anchor.income + addDelta)),
+              spent: clampBalance(round2(syncDoc.anchor.spent + spentDelta)),
+              updatedMs: Date.now(),
+              deviceId: deviceIdRef.current,
+            };
+            syncDoc.prunedTxIds = [...syncDoc.prunedTxIds, ...addedIds].slice(-800);
+          }
+        });
+        const next: TrackerData = { ...dataRef.current, history: kept };
+        dataRef.current = next;
+        setData(next);
+        writeLocalCache(next);
+      }
+    };
+
+    runLocalRolloverPrune();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runLocalRolloverPrune();
+        if (userRef.current && onlineRef.current && getDriveAccessToken()) {
+          void flushPendingQueue(false);
+        }
+      }
+    };
+    const handleFocus = () => {
+      runLocalRolloverPrune();
+      if (userRef.current && onlineRef.current && getDriveAccessToken()) {
+        void flushPendingQueue(false);
+      }
+    };
+    const pollTimer = window.setInterval(() => {
+      if (
+        document.visibilityState === 'visible' &&
+        userRef.current &&
+        onlineRef.current &&
+        getDriveAccessToken()
+      ) {
+        void flushPendingQueue(false);
+      }
+    }, 30_000);
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(pollTimer);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Track Wi-Fi / Mobile Data online/offline status & auto-sync on reconnect
   useEffect(() => {
     const readNetLabel = () => {
       try {
@@ -697,8 +1461,9 @@ export function MoneyTrackerPreview() {
       setOnline(true);
       onlineRef.current = true;
       setNetLabel(readNetLabel());
-      if (userRef.current && pendingOpsRef.current.length > 0 && !sessionBlockedRef.current) {
-        void flushPendingQueue();
+      if (userRef.current) {
+        if (getDriveAccessToken()) void flushPendingQueue(false);
+        else setSyncState('needs_reconnect');
       }
     };
     const handleOffline = () => {
@@ -716,8 +1481,9 @@ export function MoneyTrackerPreview() {
       setOnline(nowOnline);
       onlineRef.current = nowOnline;
       setNetLabel(readNetLabel());
-      if (nowOnline && userRef.current && pendingOpsRef.current.length > 0 && !sessionBlockedRef.current) {
-        void flushPendingQueue();
+      if (nowOnline && userRef.current) {
+        if (getDriveAccessToken()) void flushPendingQueue(false);
+        else setSyncState('needs_reconnect');
       }
     };
     window.addEventListener('online', handleOnline);
@@ -730,19 +1496,23 @@ export function MoneyTrackerPreview() {
     };
   }, []);
 
-  // Listen to Firebase Auth state
+  // Listen to Firebase Auth state (used for Google identity + Admin access)
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
       setAccountError('');
       if (!currentUser) {
+        clearDriveAccessToken();
+        setDriveConnected(false);
         setSyncState('offline');
-        setCloudReady(false);
-        setNeedsCloudInit(false);
-        setSessionBlocked({ active: false, deviceLabel: '' });
-        cloudInitInFlightRef.current = false;
         unlockedUidRef.current = null;
+      } else {
+        const hasToken = Boolean(getDriveAccessToken());
+        setDriveConnected(hasToken);
+        if (!onlineRef.current) setSyncState('offline');
+        else if (!hasToken) setSyncState('needs_reconnect');
+        else void flushPendingQueue(false);
       }
     });
     return unsubscribe;
@@ -803,501 +1573,116 @@ export function MoneyTrackerPreview() {
 
   async function flushPendingQueue(manualTrigger = false) {
     const currentUser = userRef.current;
-    if (!currentUser || !currentUser.emailVerified) return;
+    if (!currentUser) return;
     if (!onlineRef.current) {
-      if (manualTrigger) setNotice('You are offline — saved entries will auto-sync when online.');
+      setSyncState('offline');
+      if (manualTrigger) {
+        setNotice('You are offline — changes will auto-sync to Google Drive when online.');
+      }
       return;
     }
-    if (sessionBlockedRef.current) return;
-    if (flushInFlightRef.current) return;
-    if (!pendingOpsRef.current.length) {
-      if (manualTrigger) setNotice('Everything is already synced.');
+    const token = getDriveAccessToken();
+    if (!token) {
+      setDriveConnected(false);
+      setSyncState('needs_reconnect');
+      if (manualTrigger) {
+        setNotice('Tap "Reconnect Google Drive" to resume sync.');
+      }
+      return;
+    }
+    if (flushInFlightRef.current) {
+      syncQueuedRef.current = true;
       return;
     }
 
     flushInFlightRef.current = true;
+    syncQueuedRef.current = false;
     setSyncState('syncing');
-    const myDeviceId = deviceIdRef.current;
-    let remaining = [...pendingOpsRef.current];
-    let syncedCount = 0;
-    let conflictDropped = 0;
-    let insufficientDropped = 0;
+    setAccountError('');
 
     try {
-      while (remaining.length > 0) {
-        if (!onlineRef.current || sessionBlockedRef.current) break;
-        const op = remaining[0];
-        const userDocRef = doc(db, 'users', currentUser.uid);
-        const txDocRef = doc(db, 'users', currentUser.uid, 'transactions', op.id);
+      const cutoff = getRollingSixMonthCutoff();
+      const result = await syncWithGoogleDrive({
+        token,
+        localDoc: driveDocRef.current,
+        deviceId: deviceIdRef.current,
+        dirty: driveDirtyRef.current || pendingOpsRef.current.length > 0,
+        isExpired: (tx: SyncTxRecord) =>
+          isTxExpired(
+            {
+              id: tx.id,
+              mode: tx.mode,
+              amount: tx.amount,
+              category: tx.category,
+              note: tx.note,
+              date: tx.date,
+              createdAtMs: tx.createdAtMs,
+            },
+            cutoff
+          ),
+      });
 
-        const result = await runTransaction(db, async (tx) => {
-          const [userSnap, existingTxSnap] = await Promise.all([
-            tx.get(userDocRef),
-            tx.get(txDocRef),
-          ]);
-          if (!userSnap.exists()) {
-            return { status: 'missing_user' as const };
-          }
-          const d = userSnap.data();
-          const activeDev = typeof d.activeDeviceId === 'string' ? d.activeDeviceId : '';
-          if (activeDev && activeDev !== myDeviceId) {
-            return {
-              status: 'session_blocked' as const,
-              deviceLabel: typeof d.activeDeviceLabel === 'string' ? d.activeDeviceLabel : '',
-            };
-          }
+      driveDocRef.current = result.mergedDoc;
+      saveLocalDriveDoc(result.mergedDoc);
+      driveDirtyRef.current = false;
+      saveDriveDirty(false);
+      updateSyncVersion(result.fileMeta.syncRev);
+      updatePendingQueue([]);
 
-          const cloudVersion = Math.max(0, Math.floor(Number(d.syncVersion) || 0));
-          const cloudLastDev = typeof d.lastTxDeviceId === 'string' ? d.lastTxDeviceId : '';
+      const nowMs = Date.now();
+      setDriveLastSyncMs(nowMs);
+      saveDriveLastSyncMs(nowMs);
+      applyDriveDocToUi(result.mergedDoc);
 
-          // Exact-once idempotency: op already exists in Firestore
-          if (existingTxSnap.exists()) {
-            return { status: 'already_exists' as const, cloudVersion };
-          }
-
-          // First-Entry-Wins conflict detection:
-          // If another device committed after this op's baseVersion, drop stale offline op.
-          if (
-            firstWinsRef.current &&
-            cloudVersion !== op.baseVersion &&
-            cloudLastDev !== myDeviceId
-          ) {
-            return { status: 'conflict' as const, cloudVersion };
-          }
-
-          const curBalance = clampBalance(Number(d.balance || 0));
-          const curIncome = clampBalance(Number(d.income || 0));
-          const curSpent = clampBalance(Number(d.spent || 0));
-          let nextBalance = curBalance;
-          let nextIncome = curIncome;
-          let nextSpent = curSpent;
-
-          if (op.mode === 'add') {
-            nextBalance = clampBalance(round2(curBalance + op.amount));
-            nextIncome = clampBalance(round2(curIncome + op.amount));
-          } else {
-            if (op.amount > curBalance) {
-              return { status: 'insufficient' as const, cloudVersion };
-            }
-            nextBalance = clampBalance(round2(curBalance - op.amount));
-            nextSpent = clampBalance(round2(curSpent + op.amount));
-          }
-
-          const nextVersion = cloudVersion + 1;
-          tx.update(userDocRef, {
-            balance: nextBalance,
-            income: nextIncome,
-            spent: nextSpent,
-            syncVersion: nextVersion,
-            lastTxDeviceId: myDeviceId,
-            lastTxClientMs: Math.floor(op.clientCreatedAtMs),
-            updatedAt: serverTimestamp(),
-          });
-          tx.set(txDocRef, {
-            ownerId: currentUser.uid,
-            mode: op.mode,
-            amount: round2(Math.min(op.amount, 1_000_000_000)),
-            category: op.mode === 'expense' ? op.category.slice(0, 60) : '',
-            note: op.note.slice(0, 500),
-            dateLabel: op.dateLabel.slice(0, 60),
-            createdAt: serverTimestamp(),
-          });
-
-          return {
-            status: 'committed' as const,
-            nextVersion,
-            nextBalance,
-            nextIncome,
-            nextSpent,
-          };
-        });
-
-        if (result.status === 'missing_user') {
-          break;
-        }
-        if (result.status === 'session_blocked') {
-          setSessionBlocked({
-            active: true,
-            deviceLabel: result.deviceLabel || 'another device',
-          });
-          break;
-        }
-        if (result.status === 'already_exists') {
-          updateSyncVersion(result.cloudVersion);
-          remaining = remaining.slice(1);
-          updatePendingQueue(remaining);
-          continue;
-        }
-        if (result.status === 'conflict') {
-          updateSyncVersion(result.cloudVersion);
-          // Drop all remaining stale ops anchored to this older baseVersion from the conflict
-          const staleBase = op.baseVersion;
-          const kept = remaining.filter((item) => item.baseVersion !== staleBase);
-          conflictDropped += remaining.length - kept.length;
-          remaining = kept;
-          updatePendingQueue(remaining);
-          continue;
-        }
-        if (result.status === 'insufficient') {
-          updateSyncVersion(result.cloudVersion);
-          insufficientDropped += 1;
-          remaining = remaining.slice(1);
-          updatePendingQueue(remaining);
-          continue;
-        }
-
-        // Committed successfully — advance queued siblings with the same old baseVersion
-        // so consecutive offline entries from THIS phone don't conflict with each other.
-        const oldBase = op.baseVersion;
-        updateSyncVersion(result.nextVersion);
-        syncedCount += 1;
-        remaining = remaining.slice(1).map((item) =>
-          item.baseVersion === oldBase ? { ...item, baseVersion: result.nextVersion } : item
-        );
-        updatePendingQueue(remaining);
-      }
-
-      if (conflictDropped > 0) {
-        setNotice('Another phone saved first — kept the first entry.');
-      } else if (insufficientDropped > 0) {
-        setNotice('Skipped an offline expense that exceeded synced balance.');
-      } else if (syncedCount > 0 && manualTrigger) {
-        setNotice(`Synced ${syncedCount} offline ${syncedCount === 1 ? 'entry' : 'entries'}.`);
-      }
-
+      setDriveConnected(true);
       setSyncState(onlineRef.current ? 'synced' : 'offline');
-    } catch {
-      setSyncState(onlineRef.current ? 'error' : 'offline');
       if (manualTrigger) {
-        setNotice('Could not sync yet — will retry automatically.');
+        setNotice(result.uploaded ? 'Synced with Google Drive.' : 'Google Drive is up to date.');
+      }
+    } catch (error) {
+      if (error instanceof DriveAuthError) {
+        clearDriveAccessToken();
+        setDriveConnected(false);
+        setSyncState('needs_reconnect');
+        setAccountError('Google Drive session expired. Tap Reconnect Drive to continue.');
+      } else if (error instanceof DriveConflictError) {
+        setSyncState('error');
+        if (manualTrigger) {
+          setNotice('Another device updated Drive at the same time. Retrying...');
+        }
+        syncQueuedRef.current = true;
+      } else {
+        setSyncState(onlineRef.current ? 'error' : 'offline');
+        if (manualTrigger) {
+          setNotice('Could not sync with Google Drive yet — will retry automatically.');
+        }
       }
     } finally {
       flushInFlightRef.current = false;
-    }
-  }
-
-  // Subscribe to Firestore user account + transactions when signed in
-  const uid = user?.uid;
-  useEffect(() => {
-    if (!authReady || !uid) return;
-
-    setSyncState(onlineRef.current ? 'syncing' : 'offline');
-    const userDocPath = `users/${uid}`;
-    const userDocRef = doc(db, 'users', uid);
-
-    const unsubUser = onSnapshot(
-      userDocRef,
-      (snap) => {
-        if (!snap.exists()) {
-          setNeedsCloudInit(true);
-          setCloudReady(false);
-          setSyncState(onlineRef.current ? 'syncing' : 'offline');
-          return;
-        }
-        setNeedsCloudInit(false);
-        const docData = snap.data();
-        const remoteVersion = Math.max(0, Math.floor(Number(docData.syncVersion) || 0));
-        const activeDev = typeof docData.activeDeviceId === 'string' ? docData.activeDeviceId : '';
-        const activeLabel =
-          typeof docData.activeDeviceLabel === 'string' ? docData.activeDeviceLabel : '';
-        const myDev = deviceIdRef.current;
-
-        updateSyncVersion(remoteVersion);
-
-        // Single-device session lock (only enforced while online)
-        if (onlineRef.current && activeDev && activeDev !== myDev) {
-          setSessionBlocked({ active: true, deviceLabel: activeLabel || 'another device' });
-        } else {
-          setSessionBlocked({ active: false, deviceLabel: '' });
-          // Auto-claim empty slot when verified
-          if (
-            onlineRef.current &&
-            !activeDev &&
-            userRef.current &&
-            userRef.current.emailVerified
-          ) {
-            void updateDoc(userDocRef, {
-              activeDeviceId: myDev,
-              activeDeviceLabel: deviceLabelRef.current,
-              activeSessionAt: Date.now(),
-              updatedAt: serverTimestamp(),
-            }).catch(() => {});
-          }
-        }
-
-        const remotePin = normalizePinConfig({
-          pinEnabled: docData.pinEnabled,
-          pinHash: docData.pinHash,
-          pinSalt: docData.pinSalt,
-          pinLength: docData.pinLength,
-          pinQuestion: docData.pinQuestion,
-          pinAnswerHash: docData.pinAnswerHash,
-          pinAnswerSalt: docData.pinAnswerSalt,
-        });
-        const localPhoto = dataRef.current.profile?.photo || readLocalPhoto();
-
-        cloudBaseRef.current = {
-          ...cloudBaseRef.current,
-          balance: round2(Number(docData.balance || 0)),
-          income: round2(Number(docData.income || 0)),
-          spent: round2(Number(docData.spent || 0)),
-        };
-        const overlaid = applyPendingOverlay(cloudBaseRef.current, pendingOpsRef.current);
-
-        setData((prev) => {
-          const next: TrackerData = {
-            ...prev,
-            balance: overlaid.balance,
-            income: overlaid.income,
-            spent: overlaid.spent,
-            history: overlaid.history,
-            profile: {
-              name: String(docData.name || '').trim().slice(0, 80),
-              contact: String(docData.contact || '').trim().slice(0, 120),
-              photo: localPhoto,
-            },
-            pinLock: remotePin,
-          };
-          writeLocalCache(next);
-          return next;
-        });
-
-        // Lock once per signed-in session if remote PIN & App Lock mode are active
-        if (
-          isPinConfigActive(remotePin) &&
-          pinScopeRef.current.lockApp &&
-          unlockedUidRef.current !== uid
-        ) {
-          pinPurposeRef.current = 'app';
-          setIsLocked(true);
-        }
-
-        setCloudReady(true);
-        setSyncState(onlineRef.current ? 'synced' : 'offline');
-
-        if (
-          onlineRef.current &&
-          (!activeDev || activeDev === myDev) &&
-          pendingOpsRef.current.length > 0
-        ) {
-          void flushPendingQueue();
-        }
-      },
-      (error) => {
-        setSyncState(onlineRef.current ? 'error' : 'offline');
-        if (onlineRef.current) {
-          setAccountError('Could not sync account data.');
-          handleFirestoreError(error, OperationType.GET, userDocPath);
-        }
+      if (syncQueuedRef.current && onlineRef.current && getDriveAccessToken()) {
+        syncQueuedRef.current = false;
+        window.setTimeout(() => void flushPendingQueue(false), 250);
       }
-    );
-
-    const txPath = `users/${uid}/transactions`;
-    const txQuery = query(
-      collection(db, 'users', uid, 'transactions'),
-      where('ownerId', '==', uid),
-      limit(200)
-    );
-
-    const unsubTx = onSnapshot(
-      txQuery,
-      (snapshot) => {
-        const items: TransactionItem[] = snapshot.docs.map((docSnap) => {
-          const d = docSnap.data();
-          const ts = d.createdAt as Timestamp | null | undefined;
-          const createdAtMs =
-            ts && typeof ts.toMillis === 'function' ? ts.toMillis() : Date.now();
-          return {
-            id: docSnap.id,
-            mode: d.mode === 'add' ? 'add' : 'expense',
-            amount: round2(Number(d.amount || 0)),
-            category: typeof d.category === 'string' && d.category ? d.category : undefined,
-            note: typeof d.note === 'string' ? d.note : '',
-            date: typeof d.dateLabel === 'string' ? d.dateLabel : '',
-            createdAtMs,
-          };
-        });
-
-        // Sort client-side descending by creation time (avoids composite index)
-        items.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-
-        cloudBaseRef.current = {
-          ...cloudBaseRef.current,
-          history: items,
-        };
-        const overlaid = applyPendingOverlay(cloudBaseRef.current, pendingOpsRef.current);
-
-        setData((prev) => {
-          const next: TrackerData = {
-            ...prev,
-            balance: overlaid.balance,
-            income: overlaid.income,
-            spent: overlaid.spent,
-            history: overlaid.history,
-          };
-          writeLocalCache(next);
-          return next;
-        });
-      },
-      (error) => {
-        if (onlineRef.current) {
-          setSyncState('error');
-          handleFirestoreError(error, OperationType.LIST, txPath);
-        }
-      }
-    );
-
-    return () => {
-      unsubUser();
-      unsubTx();
-    };
-  }, [authReady, uid]);
-
-  // First-time cloud account creation (runs outside onSnapshot!)
-  useEffect(() => {
-    if (!authReady || !user || !needsCloudInit || cloudInitInFlightRef.current) return;
-
-    if (!user.emailVerified) {
-      setSyncState('error');
-      setAccountError('Please verify your email address before syncing to the cloud.');
-      return;
     }
-
-    cloudInitInFlightRef.current = true;
-    const initUid = user.uid;
-    const currentLocal = dataRef.current;
-
-    (async () => {
-      try {
-        const batch = writeBatch(db);
-        const userDocRef = doc(db, 'users', initUid);
-        const safePin = normalizePinConfig(currentLocal.pinLock);
-
-        const validLocalHistory = currentLocal.history
-          .slice(0, 150)
-          .filter((item) => {
-            const amt = round2(Number(item.amount));
-            if (!Number.isFinite(amt) || amt < 0.01 || amt > 1_000_000_000) return false;
-            if (item.mode === 'expense' && (!item.category || !String(item.category).trim())) {
-              return false;
-            }
-            return Boolean(item.date && String(item.date).trim());
-          });
-
-        const safeName = (
-          currentLocal.profile?.name ||
-          user.displayName ||
-          ''
-        )
-          .trim()
-          .slice(0, 80);
-        const safeContact = (
-          currentLocal.profile?.contact ||
-          user.email ||
-          ''
-        )
-          .trim()
-          .slice(0, 120);
-
-        batch.set(userDocRef, {
-          ownerId: initUid,
-          name: safeName,
-          contact: safeContact,
-          balance: clampBalance(currentLocal.balance),
-          income: clampBalance(currentLocal.income),
-          spent: clampBalance(currentLocal.spent),
-          pinEnabled: safePin.pinEnabled,
-          pinHash: safePin.pinHash,
-          pinSalt: safePin.pinSalt,
-          pinLength: safePin.pinEnabled ? safePin.pinLength || 0 : 0,
-          pinQuestion: safePin.pinQuestion || '',
-          pinAnswerHash: safePin.pinAnswerHash || '',
-          pinAnswerSalt: safePin.pinAnswerSalt || '',
-          activeDeviceId: deviceIdRef.current,
-          activeDeviceLabel: deviceLabelRef.current,
-          activeSessionAt: Date.now(),
-          syncVersion: 0,
-          lastTxDeviceId: '',
-          lastTxClientMs: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        // Upload oldest first so client-side order stays clean
-        for (const tx of [...validLocalHistory].reverse()) {
-          const txRef = doc(collection(db, 'users', initUid, 'transactions'));
-          const mode: 'add' | 'expense' = tx.mode === 'add' ? 'add' : 'expense';
-          batch.set(txRef, {
-            ownerId: initUid,
-            mode,
-            amount: round2(Math.min(Number(tx.amount), 1_000_000_000)),
-            category:
-              mode === 'expense'
-                ? String(tx.category || 'Other').trim().slice(0, 60)
-                : '',
-            note: String(tx.note || '').trim().slice(0, 500),
-            dateLabel: String(tx.date || getDhakaTimestamp()).trim().slice(0, 60),
-            createdAt: serverTimestamp(),
-          });
-        }
-
-        await batch.commit();
-        updateSyncVersion(0);
-        updatePendingQueue([]);
-        setNeedsCloudInit(false);
-        setCloudReady(true);
-        setSyncState('synced');
-        setNotice('Cloud account synced.');
-      } catch (error) {
-        setSyncState('error');
-        setAccountError('Could not initialize cloud account.');
-        handleFirestoreError(error, OperationType.WRITE, `users/${initUid}`);
-      } finally {
-        cloudInitInFlightRef.current = false;
-      }
-    })();
-  }, [authReady, user, needsCloudInit]);
-
-  async function handleClaimSession() {
-    if (!user || !user.emailVerified) return;
-    setSessionBusy(true);
-    try {
-      await updateDoc(doc(db, 'users', user.uid), {
-        activeDeviceId: deviceIdRef.current,
-        activeDeviceLabel: deviceLabelRef.current,
-        activeSessionAt: Date.now(),
-        updatedAt: serverTimestamp(),
-      });
-      setSessionBlocked({ active: false, deviceLabel: '' });
-      setNotice('Switched session to this device.');
-      if (pendingOpsRef.current.length > 0) {
-        void flushPendingQueue();
-      }
-    } catch (error) {
-      setNotice('Could not switch session. Check your connection.');
-      handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
-    } finally {
-      setSessionBusy(false);
-    }
-  }
-
-  function handleRetrySession() {
-    if (!onlineRef.current) {
-      setSessionBlocked({ active: false, deviceLabel: '' });
-      setNotice('Offline mode active.');
-      return;
-    }
-    setNotice('Checking active device...');
-    // onSnapshot will immediately reflect if the other device signed out
-    void flushPendingQueue();
   }
 
   async function handleGoogleSignIn() {
     setAccountError('');
     setAuthBusy(true);
     try {
-      await signInWithPopup(auth, googleProvider);
-      setNotice('Signed in. Syncing...');
+      const result = await signInWithPopup(auth, googleProvider);
+      const cred = GoogleAuthProvider.credentialFromResult(result);
+      const accessToken = cred?.accessToken || null;
+      if (accessToken) {
+        setDriveAccessToken(accessToken, 3300);
+        setDriveConnected(true);
+        setNotice('Connected to Google Drive. Syncing...');
+        await flushPendingQueue(false);
+      } else {
+        setDriveConnected(false);
+        setSyncState('needs_reconnect');
+        setAccountError('Could not get Google Drive permission. Tap Reconnect Drive to grant access.');
+      }
     } catch (error: unknown) {
       const code = (error as { code?: string })?.code || '';
       if (code === 'auth/popup-closed-by-user') {
@@ -1312,25 +1697,105 @@ export function MoneyTrackerPreview() {
     }
   }
 
+  async function handleReconnectDrive() {
+    if (!userRef.current) {
+      await handleGoogleSignIn();
+      return;
+    }
+    setAccountError('');
+    setAuthBusy(true);
+    try {
+      const result = await reauthenticateWithPopup(userRef.current, googleProvider);
+      const cred = GoogleAuthProvider.credentialFromResult(result);
+      const accessToken = cred?.accessToken || null;
+      if (accessToken) {
+        setDriveAccessToken(accessToken, 3300);
+        setDriveConnected(true);
+        setNotice('Google Drive reconnected. Syncing...');
+        await flushPendingQueue(true);
+      } else {
+        setAccountError('Drive access token was not returned. Please try again.');
+      }
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user') {
+        setAccountError('Drive reconnect popup was closed.');
+      } else if (code === 'auth/user-mismatch') {
+        setAccountError('Please select the same Google account.');
+      } else {
+        setAccountError('Could not reconnect Google Drive. Try again.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  function requestResetDriveBackup() {
+    setAccountError('');
+    if (!getDriveAccessToken()) {
+      setAccountError('Reconnect Google Drive first before resetting cloud backup.');
+      return;
+    }
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      setPinRequiredModalOpen(true);
+      return;
+    }
+    openPinVerificationPopup('resetDrive', 'PIN to Reset Cloud Sync');
+  }
+
+  async function handleResetDriveBackup() {
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      clearPinGrant();
+      setConfirmResetDriveOpen(false);
+      setPinRequiredModalOpen(true);
+      return;
+    }
+    if (!consumePinGrant('resetDrive')) {
+      setConfirmResetDriveOpen(false);
+      openPinVerificationPopup('resetDrive', 'PIN to Reset Cloud Sync');
+      return;
+    }
+    const token = getDriveAccessToken();
+    if (!token) {
+      setConfirmResetDriveOpen(false);
+      setAccountError('Reconnect Google Drive first before resetting cloud backup.');
+      return;
+    }
+    setResetDriveBusy(true);
+    setAccountError('');
+    try {
+      const fileMeta = await findDriveSyncFile(token);
+      if (fileMeta?.id) {
+        await deleteDriveSyncFile(token, fileMeta.id);
+      }
+      setConfirmResetDriveOpen(false);
+      driveDirtyRef.current = true;
+      saveDriveDirty(true);
+      setNotice('Old Drive backup removed. Uploading fresh local copy...');
+      await flushPendingQueue(true);
+    } catch (error) {
+      if (error instanceof DriveAuthError) {
+        clearDriveAccessToken();
+        setDriveConnected(false);
+        setSyncState('needs_reconnect');
+        setAccountError('Google Drive session expired. Reconnect to continue.');
+      } else {
+        setAccountError('Could not reset Google Drive backup.');
+      }
+    } finally {
+      setResetDriveBusy(false);
+    }
+  }
+
   async function handleSignOut() {
     setAuthBusy(true);
     setAccountError('');
     try {
-      if (user && onlineRef.current && user.emailVerified && !sessionBlockedRef.current) {
-        try {
-          await updateDoc(doc(db, 'users', user.uid), {
-            activeDeviceId: '',
-            activeDeviceLabel: '',
-            activeSessionAt: 0,
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // Allow sign-out even if releasing session fails
-        }
-      }
+      clearDriveAccessToken();
       await signOut(auth);
+      setDriveConnected(false);
+      setSyncState('offline');
       setIsLocked(false);
-      setSessionBlocked({ active: false, deviceLabel: '' });
       setPinEntry('');
       setPinUnlockError('');
       setPinMode('idle');
@@ -1344,20 +1809,46 @@ export function MoneyTrackerPreview() {
 
   async function handleSaveAdd(e: React.FormEvent) {
     e.preventDefault();
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      clearPinGrant();
+      setAddOpen(false);
+      setPinRequiredModalOpen(true);
+      return;
+    }
+    if (!consumePinGrant('balance')) {
+      setAddOpen(false);
+      openPinVerificationPopup('balance', 'PIN to Edit Balance');
+      setPinUnlockError('PIN verification expired. Enter PIN again.');
+      return;
+    }
     const n = Number(addAmount);
     if (!Number.isFinite(n) || n <= 0) {
+      issuePinGrant('balance');
       setAddError('Enter a valid amount.');
       return;
     }
     const amount = round2(n);
     if (amount > 1_000_000_000) {
+      issuePinGrant('balance');
       setAddError('Amount exceeds maximum limit.');
       return;
     }
-    const note = addNote.trim().slice(0, 500);
+    const isLess = balanceAction === 'less';
+    if (isLess && amount > data.balance) {
+      issuePinGrant('balance');
+      setAddError('Insufficient balance!');
+      return;
+    }
+    const rawNote = addNote.trim().slice(0, 500);
+    const note = rawNote || (isLess ? 'Balance reduced' : 'Balance added');
     const dateLabel = getDhakaTimestamp(addDate, addTime).slice(0, 60);
-    const nextBalance = clampBalance(round2(data.balance + amount));
-    const nextIncome = clampBalance(round2(data.income + amount));
+    const nextBalance = clampBalance(
+      round2(isLess ? data.balance - amount : data.balance + amount)
+    );
+    const nextIncome = isLess ? data.income : clampBalance(round2(data.income + amount));
+    const nextSpent = isLess ? clampBalance(round2(data.spent + amount)) : data.spent;
+    const txMode: 'add' | 'expense' = isLess ? 'expense' : 'add';
+    const txCategory = isLess ? 'Less Balance' : '';
     const txId = makeTxId();
     const nowMs = Date.now();
 
@@ -1365,12 +1856,13 @@ export function MoneyTrackerPreview() {
       ...data,
       balance: nextBalance,
       income: nextIncome,
-      spent: data.spent,
+      spent: nextSpent,
       history: [
         {
           id: txId,
-          mode: 'add',
+          mode: txMode,
           amount,
+          ...(isLess ? { category: txCategory } : {}),
           note,
           date: dateLabel,
           createdAtMs: nowMs,
@@ -1380,12 +1872,26 @@ export function MoneyTrackerPreview() {
     };
     persistLocal(next);
 
+    mutateDriveDoc((syncDoc) => {
+      syncDoc.transactions[txId] = {
+        id: txId,
+        mode: txMode,
+        amount,
+        category: txCategory,
+        note,
+        date: dateLabel,
+        createdAtMs: nowMs,
+        updatedMs: nowMs,
+        deviceId: deviceIdRef.current,
+      };
+    });
+
     if (user) {
       const op: PendingOp = {
         id: txId,
-        mode: 'add',
+        mode: txMode,
         amount,
-        category: '',
+        category: txCategory,
         note,
         dateLabel,
         clientCreatedAtMs: nowMs,
@@ -1393,7 +1899,7 @@ export function MoneyTrackerPreview() {
         deviceId: deviceIdRef.current,
       };
       updatePendingQueue([...pendingOpsRef.current, op]);
-      if (onlineRef.current && user.emailVerified && !sessionBlockedRef.current && cloudReady) {
+      if (onlineRef.current && getDriveAccessToken()) {
         setSavingTx(true);
         void flushPendingQueue().finally(() => setSavingTx(false));
       }
@@ -1406,13 +1912,19 @@ export function MoneyTrackerPreview() {
     setAddNote('');
     setAddError('');
     setAddOpen(false);
-    setFilter('Added');
+    setFilter(isLess ? 'Expense' : 'Added');
     setNotice(
       user
-        ? onlineRef.current
-          ? 'Money added & syncing...'
-          : 'Saved offline — will auto-sync when online.'
-        : 'Money added.'
+        ? !onlineRef.current
+          ? 'Saved offline — will auto-sync to Google Drive when online.'
+          : !getDriveAccessToken()
+            ? 'Saved locally — reconnect Google Drive to sync.'
+            : isLess
+              ? 'Balance reduced & syncing...'
+              : 'Balance added & syncing...'
+        : isLess
+          ? 'Balance reduced.'
+          : 'Balance added.'
     );
   }
 
@@ -1423,9 +1935,19 @@ export function MoneyTrackerPreview() {
       setExpenseError('Enter a valid amount.');
       return;
     }
-    if (!category) {
+    if (!category || category === '__custom__') {
       setExpenseError('Please select an expense category.');
       return;
+    }
+    if (category === 'Bazar' && !bazarSub) {
+      setExpenseError('Please select a Bazar subcategory.');
+      return;
+    }
+    if (category === 'Transportation') {
+      if (!transportStart.trim() || !transportDest.trim()) {
+        setExpenseError('Please enter both Start and Destination addresses.');
+        return;
+      }
     }
     const amount = round2(n);
     if (amount > 1_000_000_000) {
@@ -1436,8 +1958,11 @@ export function MoneyTrackerPreview() {
       setExpenseError('Insufficient balance!');
       return;
     }
-    const safeCategory = category.trim().slice(0, 60);
-    const note = expenseNote.trim().slice(0, 500);
+    const safeCategory = formatStoredCategory(category, bazarSub);
+    const note =
+      category === 'Transportation'
+        ? formatTransportNote(transportStart, transportDest, expenseNote)
+        : expenseNote.trim().slice(0, 500);
     const dateLabel = getDhakaTimestamp(expenseDate, expenseTime).slice(0, 60);
     const nextBalance = clampBalance(round2(data.balance - amount));
     const nextSpent = clampBalance(round2(data.spent + amount));
@@ -1464,6 +1989,20 @@ export function MoneyTrackerPreview() {
     };
     persistLocal(next);
 
+    mutateDriveDoc((syncDoc) => {
+      syncDoc.transactions[txId] = {
+        id: txId,
+        mode: 'expense',
+        amount,
+        category: safeCategory,
+        note,
+        date: dateLabel,
+        createdAtMs: nowMs,
+        updatedMs: nowMs,
+        deviceId: deviceIdRef.current,
+      };
+    });
+
     if (user) {
       const op: PendingOp = {
         id: txId,
@@ -1477,7 +2016,7 @@ export function MoneyTrackerPreview() {
         deviceId: deviceIdRef.current,
       };
       updatePendingQueue([...pendingOpsRef.current, op]);
-      if (onlineRef.current && user.emailVerified && !sessionBlockedRef.current && cloudReady) {
+      if (onlineRef.current && getDriveAccessToken()) {
         setSavingTx(true);
         void flushPendingQueue().finally(() => setSavingTx(false));
       }
@@ -1486,6 +2025,12 @@ export function MoneyTrackerPreview() {
     const nowParts = getDhakaNowParts();
     setExpenseAmount('');
     setCategory('');
+    setBazarSub('');
+    setTransportStart('');
+    setTransportDest('');
+    setCustomCatOpen(false);
+    setCustomCatInput('');
+    setCustomCatError('');
     setExpenseDate(nowParts.date);
     setExpenseTime(nowParts.time);
     setExpenseNote('');
@@ -1493,9 +2038,11 @@ export function MoneyTrackerPreview() {
     setFilter('Expense');
     setNotice(
       user
-        ? onlineRef.current
-          ? 'Expense saved & syncing...'
-          : 'Saved offline — will auto-sync when online.'
+        ? !onlineRef.current
+          ? 'Saved offline — will auto-sync to Google Drive when online.'
+          : !getDriveAccessToken()
+            ? 'Saved locally — reconnect Google Drive to sync.'
+            : 'Expense saved & syncing...'
         : 'Expense saved.'
     );
   }
@@ -1536,32 +2083,18 @@ export function MoneyTrackerPreview() {
     const safeName = profileName.trim().slice(0, 80);
     const safeContact = profileContact.trim().slice(0, 120);
 
-    // Keep photo strictly on this device (never uploaded to Firestore)
+    // Keep photo strictly on this device (never uploaded to Google Drive)
     saveLocalPhoto(profilePhoto);
 
-    if (user && cloudReady && user.emailVerified) {
-      try {
-        await updateDoc(doc(db, 'users', user.uid), {
-          name: safeName,
-          contact: safeContact,
-          updatedAt: serverTimestamp(),
-        });
-        setData((prev) => {
-          const next: TrackerData = {
-            ...prev,
-            profile: { name: safeName, contact: safeContact, photo: profilePhoto },
-          };
-          writeLocalCache(next);
-          return next;
-        });
-        setProfileOpen(false);
-        setNotice('Profile saved & synced.');
-      } catch (error) {
-        setAccountError('Could not save profile to cloud.');
-        handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
-      }
-      return;
-    }
+    const nowMs = Date.now();
+    mutateDriveDoc((syncDoc) => {
+      syncDoc.profile = {
+        name: safeName,
+        contact: safeContact,
+        updatedMs: nowMs,
+        deviceId: deviceIdRef.current,
+      };
+    });
 
     const next: TrackerData = {
       ...data,
@@ -1572,7 +2105,12 @@ export function MoneyTrackerPreview() {
       },
     };
     setProfileOpen(false);
-    persistLocal(next, 'Profile saved.');
+    persistLocal(
+      next,
+      user && onlineRef.current && getDriveAccessToken()
+        ? 'Profile saved & syncing to Drive...'
+        : 'Profile saved.'
+    );
   }
 
   async function savePinConfig(nextPin: PinConfig, successMessage: string) {
@@ -1594,21 +2132,14 @@ export function MoneyTrackerPreview() {
           : existing.pinAnswerSalt || '',
     };
 
-    if (user && cloudReady && user.emailVerified) {
-      try {
-        await updateDoc(doc(db, 'users', user.uid), {
-          pinEnabled: mergedPin.pinEnabled,
-          pinHash: mergedPin.pinHash,
-          pinSalt: mergedPin.pinSalt,
-          pinLength: mergedPin.pinLength || 0,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        setPinFormError('Could not update PIN in cloud.');
-        handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
-        return;
-      }
-    }
+    const nowMs = Date.now();
+    mutateDriveDoc((syncDoc) => {
+      syncDoc.pinLock = {
+        ...mergedPin,
+        updatedMs: nowMs,
+        deviceId: deviceIdRef.current,
+      };
+    });
 
     const nextData: TrackerData = { ...dataRef.current, pinLock: mergedPin };
     persistLocal(nextData, successMessage);
@@ -1638,29 +2169,24 @@ export function MoneyTrackerPreview() {
     try {
       const salt = generateSaltHex();
       const digest = await hashAnswer(answer, salt);
-      if (user && cloudReady && user.emailVerified) {
-        try {
-          await updateDoc(doc(db, 'users', user.uid), {
-            pinQuestion: question,
-            pinAnswerHash: digest,
-            pinAnswerSalt: salt,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (error) {
-          setQaError('Could not save Q&A to cloud.');
-          handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
-          return;
-        }
-      }
       const existing = normalizePinConfig(dataRef.current.pinLock);
+      const updatedPin: PinConfig = {
+        ...existing,
+        pinQuestion: question,
+        pinAnswerHash: digest,
+        pinAnswerSalt: salt,
+      };
+      const nowMs = Date.now();
+      mutateDriveDoc((syncDoc) => {
+        syncDoc.pinLock = {
+          ...updatedPin,
+          updatedMs: nowMs,
+          deviceId: deviceIdRef.current,
+        };
+      });
       const nextData: TrackerData = {
         ...dataRef.current,
-        pinLock: {
-          ...existing,
-          pinQuestion: question,
-          pinAnswerHash: digest,
-          pinAnswerSalt: salt,
-        },
+        pinLock: updatedPin,
       };
       persistLocal(nextData, 'Recovery Q&A saved.');
       setQaAnswerInput('');
@@ -1726,34 +2252,336 @@ export function MoneyTrackerPreview() {
 
   function openAddMoneyPanel() {
     const nowParts = getDhakaNowParts();
+    setBalanceAction('add');
+    setAddAmount('');
+    setAddNote('');
     setAddDate(nowParts.date);
     setAddTime(nowParts.time);
     setAddOpen(true);
     setAddError('');
   }
 
-  function handleBalanceEditClick() {
-    if (isPinConfigActive(dataRef.current.pinLock) && pinScopeRef.current.lockBalance) {
-      verifySeqRef.current += 1;
-      if (clearPinTimerRef.current !== null) {
-        window.clearTimeout(clearPinTimerRef.current);
-        clearPinTimerRef.current = null;
-      }
-      pinPurposeRef.current = 'balance';
-      setPinEntry('');
-      setPinUnlockError('');
-      setBalancePinOpen(true);
+  function openPinVerificationPopup(
+    purpose: 'balance' | 'editTx' | 'deleteTx' | 'resetDrive',
+    title: string,
+    tx?: TransactionItem
+  ) {
+    verifySeqRef.current += 1;
+    if (clearPinTimerRef.current !== null) {
+      window.clearTimeout(clearPinTimerRef.current);
+      clearPinTimerRef.current = null;
+    }
+    pinPurposeRef.current = purpose;
+    pendingTxTargetRef.current = tx || null;
+    setPinPopupTitle(title);
+    setPinEntry('');
+    setPinUnlockError('');
+    setBalancePinOpen(true);
+  }
+
+  function requestEditTx(tx: TransactionItem) {
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      setPinRequiredModalOpen(true);
       return;
     }
-    openAddMoneyPanel();
+    openPinVerificationPopup('editTx', 'PIN to Edit Entry', tx);
+  }
+
+  function requestDeleteTx(tx: TransactionItem) {
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      setPinRequiredModalOpen(true);
+      return;
+    }
+    openPinVerificationPopup('deleteTx', 'PIN to Delete Entry', tx);
+  }
+
+  function openEditTxModal(tx: TransactionItem) {
+    const parts = parseTxDateParts(tx.date, tx.createdAtMs);
+    const parsedCat = parseStoredCategory(tx.category);
+    const parsedRoute =
+      tx.mode === 'expense' && parsedCat.mainCategory === 'Transportation'
+        ? parseTransportNote(tx.note)
+        : { startAddr: '', destAddr: '', extraNote: tx.note || '' };
+    setEditingTx(tx);
+    setEditAmount(String(tx.amount));
+    setEditCategory(tx.mode === 'expense' ? parsedCat.mainCategory : '');
+    setEditBazarSub(
+      tx.mode === 'expense' && parsedCat.mainCategory === 'Bazar'
+        ? parsedCat.bazarSub
+        : ''
+    );
+    setEditTransportStart(parsedRoute.startAddr);
+    setEditTransportDest(parsedRoute.destAddr);
+    setEditCustomCatOpen(false);
+    setEditCustomCatInput('');
+    setEditCustomCatError('');
+    setEditDate(parts.date);
+    setEditTime(parts.time);
+    setEditNote(parsedRoute.extraNote);
+    setEditError('');
+  }
+
+  function handleSaveEditedTx(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingTx) return;
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      clearPinGrant();
+      setEditingTx(null);
+      setPinRequiredModalOpen(true);
+      return;
+    }
+    if (!consumePinGrant('editTx', editingTx.id)) {
+      const target = editingTx;
+      setEditingTx(null);
+      openPinVerificationPopup('editTx', 'PIN to Edit Entry', target);
+      setPinUnlockError('PIN verification expired. Enter PIN again.');
+      return;
+    }
+    const restoreEditGrant = () => issuePinGrant('editTx', editingTx.id);
+    const n = Number(editAmount);
+    if (!Number.isFinite(n) || n <= 0) {
+      restoreEditGrant();
+      setEditError('Enter a valid amount.');
+      return;
+    }
+    const newAmount = round2(n);
+    if (newAmount > 1_000_000_000) {
+      restoreEditGrant();
+      setEditError('Amount exceeds maximum limit.');
+      return;
+    }
+    if (editingTx.mode === 'expense' && (!editCategory || editCategory === '__custom__')) {
+      restoreEditGrant();
+      setEditError('Please select an expense category.');
+      return;
+    }
+    if (editingTx.mode === 'expense' && editCategory === 'Bazar' && !editBazarSub) {
+      restoreEditGrant();
+      setEditError('Please select a Bazar subcategory.');
+      return;
+    }
+    if (
+      editingTx.mode === 'expense' &&
+      editCategory === 'Transportation' &&
+      (!editTransportStart.trim() || !editTransportDest.trim())
+    ) {
+      restoreEditGrant();
+      setEditError('Please enter both Start and Destination addresses.');
+      return;
+    }
+    const delta = round2(newAmount - editingTx.amount);
+    let nextBalance = data.balance;
+    let nextIncome = data.income;
+    let nextSpent = data.spent;
+    if (editingTx.mode === 'add') {
+      nextBalance = round2(data.balance + delta);
+      nextIncome = Math.max(0, round2(data.income + delta));
+    } else {
+      nextBalance = round2(data.balance - delta);
+      nextSpent = Math.max(0, round2(data.spent + delta));
+    }
+    if (nextBalance < 0) {
+      restoreEditGrant();
+      setEditError(
+        editingTx.mode === 'add'
+          ? 'This edit would make your balance negative.'
+          : 'Insufficient balance for this edited amount.'
+      );
+      return;
+    }
+    const safeCategory =
+      editingTx.mode === 'expense'
+        ? formatStoredCategory(editCategory, editBazarSub)
+        : '';
+    const safeNote =
+      editingTx.mode === 'expense' && editCategory === 'Transportation'
+        ? formatTransportNote(editTransportStart, editTransportDest, editNote)
+        : editNote.trim().slice(0, 500);
+    const safeDateLabel = getDhakaTimestamp(editDate, editTime).slice(0, 60);
+    const targetId = editingTx.id || makeTxId();
+    const updatedHistory = data.history.map((item) =>
+      item.id === editingTx.id
+        ? {
+            ...item,
+            amount: newAmount,
+            category: editingTx.mode === 'expense' ? safeCategory : undefined,
+            note: safeNote,
+            date: safeDateLabel,
+          }
+        : item
+    );
+    const nextData: TrackerData = {
+      ...data,
+      balance: clampBalance(nextBalance),
+      income: clampBalance(nextIncome),
+      spent: clampBalance(nextSpent),
+      history: updatedHistory,
+    };
+    persistLocal(nextData);
+
+    const editNowMs = Date.now();
+    mutateDriveDoc((syncDoc) => {
+      const prev = syncDoc.transactions[targetId];
+      syncDoc.transactions[targetId] = {
+        id: targetId,
+        mode: editingTx.mode,
+        amount: newAmount,
+        category: editingTx.mode === 'expense' ? safeCategory : '',
+        note: safeNote,
+        date: safeDateLabel,
+        createdAtMs: prev?.createdAtMs || editingTx.createdAtMs || editNowMs,
+        updatedMs: editNowMs,
+        deviceId: deviceIdRef.current,
+      };
+    });
+
+    if (user && editingTx.id) {
+      const op: PendingOp = {
+        id: makeTxId(),
+        opType: 'edit',
+        txId: targetId,
+        mode: editingTx.mode,
+        amount: newAmount,
+        category: safeCategory,
+        note: safeNote,
+        dateLabel: safeDateLabel,
+        clientCreatedAtMs: editNowMs,
+        baseVersion: syncVersionRef.current,
+        deviceId: deviceIdRef.current,
+      };
+      updatePendingQueue([...pendingOpsRef.current, op]);
+      if (onlineRef.current && getDriveAccessToken()) {
+        setSavingTx(true);
+        void flushPendingQueue().finally(() => setSavingTx(false));
+      }
+    }
+
+    setEditingTx(null);
+    setEditError('');
+    setNotice(
+      user
+        ? !onlineRef.current
+          ? 'Updated offline — will auto-sync to Google Drive when online.'
+          : !getDriveAccessToken()
+            ? 'Updated locally — reconnect Google Drive to sync.'
+            : 'Transaction updated & syncing...'
+        : 'Transaction updated.'
+    );
+  }
+
+  function handleConfirmDeleteTx() {
+    if (!deletingTx) return;
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      clearPinGrant();
+      setDeletingTx(null);
+      setPinRequiredModalOpen(true);
+      return;
+    }
+    if (!consumePinGrant('deleteTx', deletingTx.id)) {
+      const target = deletingTx;
+      setDeletingTx(null);
+      openPinVerificationPopup('deleteTx', 'PIN to Delete Entry', target);
+      setPinUnlockError('PIN verification expired. Enter PIN again.');
+      return;
+    }
+    let nextBalance = data.balance;
+    let nextIncome = data.income;
+    let nextSpent = data.spent;
+    if (deletingTx.mode === 'add') {
+      nextBalance = round2(data.balance - deletingTx.amount);
+      nextIncome = Math.max(0, round2(data.income - deletingTx.amount));
+    } else {
+      nextBalance = round2(data.balance + deletingTx.amount);
+      nextSpent = Math.max(0, round2(data.spent - deletingTx.amount));
+    }
+    if (nextBalance < 0) {
+      issuePinGrant('deleteTx', deletingTx.id);
+      setDeleteError('Cannot delete: current balance is lower than this added amount.');
+      return;
+    }
+    const updatedHistory = data.history.filter((item) => item.id !== deletingTx.id);
+    const nextData: TrackerData = {
+      ...data,
+      balance: clampBalance(nextBalance),
+      income: clampBalance(nextIncome),
+      spent: clampBalance(nextSpent),
+      history: updatedHistory,
+    };
+    persistLocal(nextData);
+
+    if (deletingTx.id) {
+      const delId = deletingTx.id;
+      const delNowMs = Date.now();
+      mutateDriveDoc((syncDoc) => {
+        const prev = syncDoc.transactions[delId];
+        syncDoc.transactions[delId] = {
+          id: delId,
+          mode: deletingTx.mode,
+          amount: prev?.amount || deletingTx.amount,
+          category: prev?.category || deletingTx.category || '',
+          note: '',
+          date: deletingTx.date || getDhakaTimestamp(),
+          createdAtMs: prev?.createdAtMs || deletingTx.createdAtMs || delNowMs,
+          updatedMs: delNowMs,
+          deviceId: deviceIdRef.current,
+          deletedAtMs: delNowMs,
+        };
+      });
+    }
+
+    if (user && deletingTx.id) {
+      const op: PendingOp = {
+        id: makeTxId(),
+        opType: 'delete',
+        txId: deletingTx.id,
+        mode: deletingTx.mode,
+        amount: 0,
+        category: '',
+        note: '',
+        dateLabel: deletingTx.date || getDhakaTimestamp(),
+        clientCreatedAtMs: Date.now(),
+        baseVersion: syncVersionRef.current,
+        deviceId: deviceIdRef.current,
+      };
+      updatePendingQueue([...pendingOpsRef.current, op]);
+      if (onlineRef.current && getDriveAccessToken()) {
+        setSavingTx(true);
+        void flushPendingQueue().finally(() => setSavingTx(false));
+      }
+    }
+
+    setDeletingTx(null);
+    setDeleteError('');
+    setNotice(
+      user
+        ? !onlineRef.current
+          ? 'Deleted offline — will auto-sync to Google Drive when online.'
+          : !getDriveAccessToken()
+            ? 'Deleted locally — reconnect Google Drive to sync.'
+            : 'Transaction deleted & syncing...'
+        : 'Transaction deleted.'
+    );
+  }
+
+  function handleBalanceEditClick() {
+    if (!isPinConfigActive(dataRef.current.pinLock)) {
+      setPinRequiredModalOpen(true);
+      return;
+    }
+    openPinVerificationPopup('balance', 'PIN to Edit Balance');
   }
 
   function handleLockNow() {
     if (!isPinConfigActive(data.pinLock)) return;
+    clearPinGrant();
+    setAddOpen(false);
+    setEditingTx(null);
+    setDeletingTx(null);
     setProfileOpen(false);
     setMenuOpen(false);
     setBalancePinOpen(false);
     pinPurposeRef.current = 'app';
+    pendingTxTargetRef.current = null;
     setPinEntry('');
     setPinUnlockError('');
     setLockView('keypad');
@@ -1772,15 +2600,33 @@ export function MoneyTrackerPreview() {
 
   function unlockSessionSuccess(matchedLength: number) {
     const purpose = pinPurposeRef.current;
+    const targetTx = pendingTxTargetRef.current;
     pinPurposeRef.current = 'app';
+    pendingTxTargetRef.current = null;
     setPinEntry('');
     setPinUnlockError('');
     setFailedAttempts(0);
     setCooldownUntil(0);
+    pinStrikesRef.current = 0;
+    savePinLockout(0, 0, 0);
 
     if (purpose === 'balance') {
+      issuePinGrant('balance');
       setBalancePinOpen(false);
       openAddMoneyPanel();
+    } else if (purpose === 'editTx' && targetTx) {
+      issuePinGrant('editTx', targetTx.id);
+      setBalancePinOpen(false);
+      openEditTxModal(targetTx);
+    } else if (purpose === 'deleteTx' && targetTx) {
+      issuePinGrant('deleteTx', targetTx.id);
+      setBalancePinOpen(false);
+      setDeleteError('');
+      setDeletingTx(targetTx);
+    } else if (purpose === 'resetDrive') {
+      issuePinGrant('resetDrive');
+      setBalancePinOpen(false);
+      setConfirmResetDriveOpen(true);
     } else {
       setIsLocked(false);
       setLockView('keypad');
@@ -1793,15 +2639,14 @@ export function MoneyTrackerPreview() {
       const nextData: TrackerData = { ...dataRef.current, pinLock: updatedPin };
       setData(nextData);
       writeLocalCache(nextData);
-      if (user && cloudReady && user.emailVerified) {
-        void updateDoc(doc(db, 'users', user.uid), {
-          pinEnabled: updatedPin.pinEnabled,
-          pinHash: updatedPin.pinHash,
-          pinSalt: updatedPin.pinSalt,
-          pinLength: matchedLength,
-          updatedAt: serverTimestamp(),
-        }).catch(() => {});
-      }
+      const nowMs = Date.now();
+      mutateDriveDoc((syncDoc) => {
+        syncDoc.pinLock = {
+          ...updatedPin,
+          updatedMs: nowMs,
+          deviceId: deviceIdRef.current,
+        };
+      });
     }
   }
 
@@ -1825,12 +2670,18 @@ export function MoneyTrackerPreview() {
     const nextFails = failedAttempts + 1;
     triggerPinShake();
     if (nextFails >= 5) {
-      setCooldownUntil(Date.now() + 15000);
+      const nextStrikes = Math.min(5, pinStrikesRef.current + 1);
+      pinStrikesRef.current = nextStrikes;
+      const waitSec = nextStrikes >= 2 ? 30 : 15;
+      const until = Date.now() + waitSec * 1000;
+      setCooldownUntil(until);
       setFailedAttempts(0);
-      setPinUnlockError('Too many tries. Wait 15 seconds.');
+      savePinLockout(0, until, nextStrikes);
+      setPinUnlockError(`Too many wrong attempts. Wait ${waitSec}s.`);
     } else {
       setFailedAttempts(nextFails);
-      setPinUnlockError(`Wrong PIN — try again (${5 - nextFails} left)`);
+      savePinLockout(nextFails, 0, pinStrikesRef.current);
+      setPinUnlockError(`Incorrect PIN. ${5 - nextFails} attempts left.`);
     }
 
     if (clearPinTimerRef.current !== null) {
@@ -1981,12 +2832,12 @@ export function MoneyTrackerPreview() {
       ? pendingOps.length > 0
         ? `Offline (${pendingOps.length})`
         : 'Offline'
-      : sessionBlocked.active
-        ? 'Other phone'
+      : syncState === 'needs_reconnect' || !driveConnected
+        ? 'Reconnect Drive'
         : pendingOps.length > 0
           ? `Syncing ${pendingOps.length}`
           : syncState === 'synced'
-            ? 'Synced'
+            ? 'Drive Synced'
             : syncState === 'syncing'
               ? 'Syncing'
               : 'Sync issue'
@@ -2030,12 +2881,29 @@ export function MoneyTrackerPreview() {
     ? 'border-[#293d35] bg-[#162620] text-[#d8efe5] hover:bg-[#1f342c] transition-all duration-150 active:scale-[0.98]'
     : 'border-[#c6dad2] bg-white text-[#135142] hover:bg-[#eaf4f0] transition-all duration-150 active:scale-[0.98]';
 
-  const filteredHistory = data.history.filter(
-    (item) => filter === 'All' || (filter === 'Added' ? item.mode === 'add' : item.mode === 'expense')
+  void activeMonthKey;
+  const monthOptions = getMonthOptions();
+  const rollingCutoff = monthOptions[monthOptions.length - 1] || getRollingSixMonthCutoff();
+  const filteredHistory = data.history.filter((item) => {
+    if (isTxExpired(item, rollingCutoff)) return false;
+    const matchTab = filter === 'All' || (filter === 'Added' ? item.mode === 'add' : item.mode === 'expense');
+    if (!matchTab) return false;
+    if (selectedMonth === 'all') return true;
+    return getMonthKeyFromTx(item) === selectedMonth;
+  });
+  const periodAdded = round2(
+    filteredHistory.reduce((sum, tx) => (tx.mode === 'add' ? sum + tx.amount : sum), 0)
+  );
+  const periodSpent = round2(
+    filteredHistory.reduce((sum, tx) => (tx.mode === 'expense' ? sum + tx.amount : sum), 0)
   );
 
+  const optionCls = darkMode
+    ? 'bg-[#131f1b] text-[#edf5f1]'
+    : 'bg-white text-[#13251f]';
+
   return (
-    <div className="mx-auto w-full max-w-[390px]">
+    <div className={`mx-auto w-full max-w-[390px] ${darkMode ? 'dark [color-scheme:dark]' : '[color-scheme:light]'}`}>
       <div
         className={`overflow-hidden rounded-[34px] border-[8px] border-[#1d2b25] shadow-[0_24px_60px_-20px_rgba(23,63,53,0.28)] ${canvasBg}`}
       >
@@ -2099,7 +2967,11 @@ export function MoneyTrackerPreview() {
             {notice && (
               <div
                 role="status"
-                className="mb-3 rounded-[10px] bg-[#173f35] px-3.5 py-2.5 text-[13px] font-medium text-white"
+                className={`mb-3 rounded-[10px] px-3.5 py-2.5 text-[13px] font-medium transition-all duration-200 ${
+                  darkMode
+                    ? 'border border-[#274b3e] bg-[#16382f] text-[#edf5f1]'
+                    : 'bg-[#173f35] text-white'
+                }`}
               >
                 {notice}
               </div>
@@ -2126,13 +2998,17 @@ export function MoneyTrackerPreview() {
                     <button
                       type="button"
                       onClick={handleBalanceEditClick}
-                      aria-label="Add money"
-                      title={pinActive && pinScope.lockBalance ? 'Add money (PIN protected)' : 'Add money'}
-                      className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-white text-[#0d6e5d] shadow-md transition-transform duration-150 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                      aria-label="Edit balance (PIN required)"
+                      title="Add or Less Balance (PIN required)"
+                      className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-white text-[#0d6e5d] shadow-md transition-transform duration-150 hover:bg-emerald-50 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     >
                       <Pencil className="h-4 w-4" />
-                      {pinActive && pinScope.lockBalance && (
-                        <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#0d9488] text-white ring-2 ring-[#0d7363]">
+                      {pinActive && (
+                        <span
+                          className={`absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#0d9488] text-white ring-2 ${
+                            darkMode ? 'ring-[#104f47]' : 'ring-[#0d7363]'
+                          }`}
+                        >
                           <Lock className="h-2.5 w-2.5" />
                         </span>
                       )}
@@ -2140,18 +3016,18 @@ export function MoneyTrackerPreview() {
                   </div>
                   <div className="mt-4 grid grid-cols-2 gap-2.5 text-[14px] tabular-nums">
                     <div className="rounded-[12px] bg-white/14 px-3 py-2 backdrop-blur-sm">
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-100/90">
-                        <span className="h-2 w-2 rounded-full bg-emerald-300" />
-                        <span>Total Added</span>
+                      <div className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium leading-none text-emerald-100/95">
+                        <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-emerald-300 shadow-[0_0_6px_rgba(110,231,183,0.75)]" />
+                        <span className="inline-flex items-center leading-none">Total Added</span>
                       </div>
-                      <div className="mt-0.5 font-bold">{formatMoney(data.income)}</div>
+                      <div className="mt-1 font-bold leading-tight">{formatMoney(data.income)}</div>
                     </div>
                     <div className="rounded-[12px] bg-white/14 px-3 py-2 text-right backdrop-blur-sm">
-                      <div className="flex items-center justify-end gap-1.5 text-[11px] font-medium text-sky-100/90">
-                        <span>Total Spent</span>
-                        <span className="h-2 w-2 rounded-full bg-amber-300" />
+                      <div className="flex items-center justify-end gap-1.5 whitespace-nowrap text-[11px] font-medium leading-none text-sky-100/95">
+                        <span className="inline-flex items-center leading-none">Total Spent</span>
+                        <span className="inline-block h-2 w-2 shrink-0 rounded-full bg-amber-300 shadow-[0_0_6px_rgba(252,211,77,0.75)]" />
                       </div>
-                      <div className="mt-0.5 font-bold">{formatMoney(data.spent)}</div>
+                      <div className="mt-1 font-bold leading-tight">{formatMoney(data.spent)}</div>
                     </div>
                   </div>
                 </div>
@@ -2162,15 +3038,58 @@ export function MoneyTrackerPreview() {
                     noValidate
                     className={`mb-4 rounded-[16px] border p-4 ${surfaceCls}`}
                   >
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className={`text-[15px] font-bold ${textCls}`}>Add Money</span>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <span className={`text-[15px] font-bold ${textCls}`}>Edit Balance</span>
                       <button
                         type="button"
-                        onClick={() => setAddOpen(false)}
+                        onClick={() => {
+                          clearPinGrant();
+                          setAddOpen(false);
+                        }}
                         aria-label="Close"
                         className={`flex h-9 w-9 items-center justify-center rounded-[9px] border ${iconBtnCls}`}
                       >
                         <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <div
+                      role="tablist"
+                      aria-label="Balance action"
+                      className={`mb-2 grid grid-cols-2 gap-1.5 rounded-[11px] p-1 ${
+                        darkMode ? 'bg-[#0e1915]' : 'bg-[#e8f1ee]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={balanceAction === 'add'}
+                        onClick={() => {
+                          setBalanceAction('add');
+                          setAddError('');
+                        }}
+                        className={`rounded-[8px] px-2.5 py-2 text-[13px] font-bold transition-colors ${
+                          balanceAction === 'add'
+                            ? 'bg-gradient-to-r from-[#15803d] to-[#10b981] text-white shadow-sm'
+                            : mutedCls
+                        }`}
+                      >
+                        + Add Balance
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={balanceAction === 'less'}
+                        onClick={() => {
+                          setBalanceAction('less');
+                          setAddError('');
+                        }}
+                        className={`rounded-[8px] px-2.5 py-2 text-[13px] font-bold transition-colors ${
+                          balanceAction === 'less'
+                            ? 'bg-gradient-to-r from-[#c53b42] to-[#e11d48] text-white shadow-sm'
+                            : mutedCls
+                        }`}
+                      >
+                        − Less Balance
                       </button>
                     </div>
                     <label
@@ -2187,7 +3106,11 @@ export function MoneyTrackerPreview() {
                       inputMode="decimal"
                       value={addAmount}
                       onChange={(e) => setAddAmount(e.target.value)}
-                      placeholder="Enter amount"
+                      placeholder={
+                        balanceAction === 'less'
+                          ? 'Enter amount to reduce'
+                          : 'Enter amount to add'
+                      }
                       className={`mt-1.5 w-full rounded-[10px] border px-3 py-2.5 text-[15px] tabular-nums focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls}`}
                     />
                     <div className="mt-3 grid grid-cols-[1.25fr_1fr] gap-2.5">
@@ -2234,18 +3157,36 @@ export function MoneyTrackerPreview() {
                       maxLength={500}
                       value={addNote}
                       onChange={(e) => setAddNote(e.target.value)}
-                      placeholder="Enter a note (optional)"
+                      placeholder={
+                        balanceAction === 'less'
+                          ? 'Reason (e.g., cash correction)'
+                          : 'Enter a note (optional)'
+                      }
                       className={`mt-1.5 w-full rounded-[10px] border px-3 py-2.5 text-[15px] focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls}`}
                     />
                     {addError && (
-                      <p className="mt-2 text-[13px] font-medium text-[#e05d65]">{addError}</p>
+                      <p
+                        className={`mt-2 text-[13px] font-medium ${
+                          darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                        }`}
+                      >
+                        {addError}
+                      </p>
                     )}
                     <button
                       type="submit"
                       disabled={savingTx}
-                      className="mt-3 w-full rounded-[12px] bg-gradient-to-r from-[#15803d] to-[#10b981] px-4 py-3 text-[15px] font-bold text-white shadow-[0_8px_18px_-6px_rgba(16,185,129,0.5)] transition-all duration-150 hover:opacity-95 active:scale-[0.98] disabled:opacity-60"
+                      className={`mt-3 w-full rounded-[12px] px-4 py-3 text-[15px] font-bold text-white transition-all duration-150 hover:opacity-95 active:scale-[0.98] disabled:opacity-60 ${
+                        balanceAction === 'less'
+                          ? 'bg-gradient-to-r from-[#c53b42] to-[#e11d48] shadow-[0_8px_18px_-6px_rgba(225,29,72,0.45)]'
+                          : 'bg-gradient-to-r from-[#15803d] to-[#10b981] shadow-[0_8px_18px_-6px_rgba(16,185,129,0.5)]'
+                      }`}
                     >
-                      {savingTx ? 'Saving...' : 'Save Money'}
+                      {savingTx
+                        ? 'Saving...'
+                        : balanceAction === 'less'
+                          ? 'Less Balance'
+                          : 'Add Balance'}
                     </button>
                   </form>
                 )}
@@ -2274,37 +3215,237 @@ export function MoneyTrackerPreview() {
                     className={`mt-1.5 w-full rounded-[10px] border px-3 py-2.5 text-[15px] tabular-nums focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls}`}
                   />
 
-                  <label
-                    htmlFor="preview-category"
-                    className={`mt-3 block text-[13px] font-semibold ${textCls}`}
-                  >
-                    Expense Category <span className="text-[#0284c7]">*</span>
-                  </label>
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="preview-category"
+                      className={`block text-[13px] font-semibold ${textCls}`}
+                    >
+                      Expense Category{' '}
+                      <span className={darkMode ? 'text-[#38bdf8]' : 'text-[#0284c7]'}>*</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomCatOpen((v) => !v);
+                        setCustomCatError('');
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-[8px] border px-2 py-0.5 text-[11.5px] font-semibold transition-colors ${
+                        darkMode
+                          ? 'border-[#274639] bg-[#132920] text-[#7fd3ab] hover:bg-[#1a372b]'
+                          : 'border-[#c8dfd4] bg-[#eef8f3] text-[#0f5c45] hover:bg-[#dff1e8]'
+                      }`}
+                    >
+                      <Plus className="h-3 w-3" />
+                      Custom
+                    </button>
+                  </div>
                   <select
                     id="preview-category"
                     required
                     value={category}
                     onChange={(e) => {
-                      setCategory(e.target.value);
-                      if (e.target.value && expenseError === 'Please select an expense category.') {
-                        setExpenseError('');
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        setCustomCatOpen(true);
+                        setCustomCatError('');
+                        return;
                       }
+                      setCategory(val);
+                      if (val !== 'Bazar') setBazarSub('');
+                      if (val !== 'Transportation') {
+                        setTransportStart('');
+                        setTransportDest('');
+                      }
+                      setExpenseError('');
                     }}
                     className={`mt-1.5 w-full rounded-[10px] border px-3 py-2.5 text-[15px] focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls} ${
                       category ? '' : darkMode ? 'text-[#738c81]' : 'text-[#718078]'
                     }`}
                   >
-                    <option value="">Select</option>
-                    {CATEGORIES.map((item) => (
+                    <option value="" className={optionCls}>Select</option>
+                    {allCategories.map((item) => (
                       <option
                         key={item}
                         value={item}
-                        className={darkMode ? 'bg-[#15201c] text-[#eaf2ee]' : 'text-[#17221d]'}
+                        className={optionCls}
                       >
                         {item}
                       </option>
                     ))}
+                    <option value="__custom__" className={optionCls}>
+                      + Add Custom Category...
+                    </option>
                   </select>
+
+                  {customCatOpen && (
+                    <div
+                      className={`mt-2 rounded-[10px] border p-2.5 ${subBoxCls}`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          maxLength={MAX_CATEGORY_LEN}
+                          value={customCatInput}
+                          onChange={(e) => {
+                            setCustomCatInput(e.target.value);
+                            setCustomCatError('');
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              addCustomCategory(customCatInput, 'add');
+                            }
+                          }}
+                          placeholder="New category name"
+                          className={`min-w-0 flex-1 rounded-[8px] border px-2.5 py-1.5 text-[13px] focus:border-[#198754] focus:outline-none ${inputCls}`}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => addCustomCategory(customCatInput, 'add')}
+                          className="shrink-0 rounded-[8px] bg-[#198754] px-3 py-1.5 text-[12px] font-bold text-white hover:bg-[#157347]"
+                        >
+                          Add
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomCatOpen(false);
+                            setCustomCatInput('');
+                            setCustomCatError('');
+                          }}
+                          aria-label="Close custom category"
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border ${outlineBtnCls}`}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      {customCatError && (
+                        <p
+                          className={`mt-1.5 text-[11.5px] font-medium ${
+                            darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                          }`}
+                        >
+                          {customCatError}
+                        </p>
+                      )}
+                      {customCategories.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {customCategories.map((c) => (
+                            <span
+                              key={c}
+                              className={`inline-flex items-center gap-1 rounded-[7px] border px-2 py-0.5 text-[11.5px] font-medium ${
+                                darkMode
+                                  ? 'border-[#2c4038] bg-[#131f1b] text-[#cfe0d8]'
+                                  : 'border-[#cfe0d8] bg-white text-[#234036]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCategory(c);
+                                  setBazarSub('');
+                                  setCustomCatOpen(false);
+                                  setExpenseError('');
+                                }}
+                                className="hover:underline"
+                              >
+                                {c}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeCustomCategory(c)}
+                                aria-label={`Remove ${c}`}
+                                className={`rounded p-0.5 ${
+                                  darkMode
+                                    ? 'text-[#f87171] hover:bg-[#3a1f24]'
+                                    : 'text-[#c53b42] hover:bg-[#fee2e2]'
+                                }`}
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {category === 'Bazar' && (
+                    <div className={`mt-2.5 rounded-[10px] border p-2.5 ${subBoxCls}`}>
+                      <label
+                        htmlFor="preview-bazar-sub"
+                        className={`block text-[12.5px] font-semibold ${textCls}`}
+                      >
+                        Bazar Subcategory{' '}
+                        <span className={darkMode ? 'text-[#38bdf8]' : 'text-[#0284c7]'}>*</span>
+                      </label>
+                      <select
+                        id="preview-bazar-sub"
+                        value={bazarSub}
+                        onChange={(e) => {
+                          setBazarSub(e.target.value);
+                          setExpenseError('');
+                        }}
+                        className={`mt-1.5 w-full rounded-[9px] border px-3 py-2 text-[14px] focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls} ${
+                          bazarSub ? '' : darkMode ? 'text-[#738c81]' : 'text-[#718078]'
+                        }`}
+                      >
+                        <option value="" className={optionCls}>Select subcategory</option>
+                        {BAZAR_SUBCATEGORIES.map((sub) => (
+                          <option key={sub} value={sub} className={optionCls}>
+                            {sub}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {category === 'Transportation' && (
+                    <div className={`mt-2.5 space-y-2 rounded-[10px] border p-2.5 ${subBoxCls}`}>
+                      <div>
+                        <label
+                          htmlFor="preview-transport-start"
+                          className={`block text-[12.5px] font-semibold ${textCls}`}
+                        >
+                          Address 1 (Start){' '}
+                          <span className={darkMode ? 'text-[#38bdf8]' : 'text-[#0284c7]'}>*</span>
+                        </label>
+                        <input
+                          id="preview-transport-start"
+                          type="text"
+                          maxLength={MAX_ROUTE_ADDR_LEN}
+                          value={transportStart}
+                          onChange={(e) => {
+                            setTransportStart(e.target.value);
+                            setExpenseError('');
+                          }}
+                          placeholder="e.g., Mirpur 10"
+                          className={`mt-1 w-full rounded-[9px] border px-3 py-2 text-[14px] focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls}`}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="preview-transport-dest"
+                          className={`block text-[12.5px] font-semibold ${textCls}`}
+                        >
+                          Address 2 (Destination){' '}
+                          <span className={darkMode ? 'text-[#38bdf8]' : 'text-[#0284c7]'}>*</span>
+                        </label>
+                        <input
+                          id="preview-transport-dest"
+                          type="text"
+                          maxLength={MAX_ROUTE_ADDR_LEN}
+                          value={transportDest}
+                          onChange={(e) => {
+                            setTransportDest(e.target.value);
+                            setExpenseError('');
+                          }}
+                          placeholder="e.g., Motijheel"
+                          className={`mt-1 w-full rounded-[9px] border px-3 py-2 text-[14px] focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls}`}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   <div className="mt-3 grid grid-cols-[1.25fr_1fr] gap-2.5">
                     <div>
@@ -2343,7 +3484,7 @@ export function MoneyTrackerPreview() {
                     htmlFor="preview-expense-note"
                     className={`mt-3 block text-[13px] font-semibold ${textCls}`}
                   >
-                    Expense Note
+                    {category === 'Transportation' ? 'Extra Note (Optional)' : 'Expense Note'}
                   </label>
                   <textarea
                     id="preview-expense-note"
@@ -2356,7 +3497,13 @@ export function MoneyTrackerPreview() {
                   />
 
                   {expenseError && (
-                    <p className="mt-2 text-[13px] font-medium text-[#e05d65]">{expenseError}</p>
+                    <p
+                      className={`mt-2 text-[13px] font-medium ${
+                        darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                      }`}
+                    >
+                      {expenseError}
+                    </p>
                   )}
 
                   <button
@@ -2370,11 +3517,25 @@ export function MoneyTrackerPreview() {
               </div>
             ) : (
               <div>
-                <h3 className={`mb-2.5 text-[19px] font-bold ${textCls}`}>
-                  Transaction History
-                </h3>
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <h3 className={`text-[19px] font-bold ${textCls}`}>Transaction History</h3>
+                  <select
+                    aria-label="Filter by month"
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    className={`rounded-[9px] border px-2.5 py-1.5 text-[12px] font-semibold focus:border-[#0d9488] focus:outline-none ${inputCls}`}
+                  >
+                    <option value="all" className={optionCls}>Last 6 Months</option>
+                    {monthOptions.map((mk) => (
+                      <option key={mk} value={mk} className={optionCls}>
+                        {formatMonthShort(mk)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div
-                  className={`mb-3 flex gap-1 rounded-[11px] p-1 ${
+                  className={`mb-2.5 flex gap-1 rounded-[11px] p-1 ${
                     darkMode ? 'bg-[#101a16]' : 'bg-[#edf2ee]'
                   }`}
                   role="tablist"
@@ -2401,13 +3562,57 @@ export function MoneyTrackerPreview() {
                   ))}
                 </div>
 
-                <div className={`rounded-[16px] border px-4 py-1 ${surfaceCls}`}>
+                <div
+                  className={`mb-2.5 grid grid-cols-3 gap-1.5 rounded-[12px] border px-3 py-2 text-center ${subBoxCls}`}
+                >
+                  <div>
+                    <div className={`text-[10px] font-semibold uppercase tracking-wide ${mutedCls}`}>
+                      Added
+                    </div>
+                    <div
+                      className={`mt-0.5 text-[12.5px] font-bold tabular-nums ${
+                        darkMode ? 'text-emerald-400' : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatMoney(periodAdded)}
+                    </div>
+                  </div>
+                  <div className={`border-x ${dividerCls}`}>
+                    <div className={`text-[10px] font-semibold uppercase tracking-wide ${mutedCls}`}>
+                      Spent
+                    </div>
+                    <div
+                      className={`mt-0.5 text-[12.5px] font-bold tabular-nums ${
+                        darkMode ? 'text-amber-300' : 'text-[#d97706]'
+                      }`}
+                    >
+                      {formatMoney(periodSpent)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className={`text-[10px] font-semibold uppercase tracking-wide ${mutedCls}`}>
+                      Records
+                    </div>
+                    <div className={`mt-0.5 text-[12.5px] font-bold tabular-nums ${textCls}`}>
+                      {filteredHistory.length}
+                    </div>
+                  </div>
+                </div>
+
+                <div className={`rounded-[16px] border px-3.5 py-1 ${surfaceCls}`}>
                   {filteredHistory.length === 0 ? (
-                    <div className={`py-10 text-center text-[14px] ${mutedCls}`}>
-                      No transactions yet.
+                    <div className={`py-10 text-center text-[13.5px] ${mutedCls}`}>
+                      {selectedMonth === 'all'
+                        ? 'No transactions yet.'
+                        : `No transactions in ${formatMonthHeading(selectedMonth)}.`}
                     </div>
                   ) : (
                     filteredHistory.map((tx, idx) => {
+                      const monthKey = getMonthKeyFromTx(tx);
+                      const prevMonthKey =
+                        idx > 0 ? getMonthKeyFromTx(filteredHistory[idx - 1]) : null;
+                      const showMonthHeader =
+                        selectedMonth === 'all' && monthKey !== prevMonthKey;
                       const catStyle =
                         tx.mode === 'add'
                           ? {
@@ -2415,60 +3620,100 @@ export function MoneyTrackerPreview() {
                               chipLight: 'bg-emerald-50 text-emerald-700 border-emerald-200',
                               chipDark: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25',
                             }
-                          : CATEGORY_ACCENT[tx.category || ''] || {
-                              dot: 'bg-cyan-500',
-                              chipLight: 'bg-cyan-50 text-cyan-700 border-cyan-200',
-                              chipDark: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/25',
-                            };
+                          : getCategoryAccent(tx.category);
                       return (
-                        <article
-                          key={tx.id || `${tx.date}-${idx}`}
-                          className={`border-b py-3.5 transition-colors last:border-b-0 ${dividerCls}`}
-                        >
-                          <div className="flex items-center justify-between gap-2 font-semibold">
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span
-                                className={`h-2.5 w-2.5 shrink-0 rounded-full ${catStyle.dot}`}
-                                aria-hidden="true"
-                              />
-                              <span className={`truncate text-[15px] ${textCls}`}>
-                                {tx.mode === 'add' ? 'Money Added' : tx.category}
-                              </span>
-                            </span>
-                            <span
-                              className={`whitespace-nowrap text-[15px] tabular-nums ${
-                                tx.mode === 'add'
-                                  ? darkMode
-                                    ? 'text-emerald-400'
-                                    : 'text-emerald-600'
-                                  : darkMode
-                                    ? 'text-amber-300'
-                                    : 'text-[#d97706]'
+                        <React.Fragment key={tx.id || `${tx.date}-${idx}`}>
+                          {showMonthHeader && (
+                            <div
+                              className={`border-b pt-3 pb-1.5 text-[11px] font-bold uppercase tracking-wider ${dividerCls} ${
+                                darkMode ? 'text-[#7fd3ab]' : 'text-[#0f6b56]'
                               }`}
                             >
-                              {tx.mode === 'add' ? '+' : '−'} {formatMoney(tx.amount)}
-                            </span>
-                          </div>
-                          {tx.note && (
-                            <p
-                              className={`mt-1 pl-[18px] whitespace-pre-wrap break-words text-[13px] ${mutedCls}`}
-                            >
-                              {tx.note}
-                            </p>
+                              {formatMonthHeading(monthKey)}
+                            </div>
                           )}
-                          <div
-                            className={`mt-1.5 flex items-center gap-1.5 pl-[18px] text-[12px] tabular-nums ${
-                              darkMode ? 'text-[#7c9489]' : 'text-[#6c8279]'
-                            }`}
+                          <article
+                            className={`border-b py-3 transition-colors last:border-b-0 ${dividerCls}`}
                           >
-                            <Clock className="h-3 w-3 shrink-0" />
-                            <span>{tx.date}</span>
-                          </div>
-                        </article>
+                            <div className="flex items-center justify-between gap-2 font-semibold">
+                              <span className="flex min-w-0 items-center gap-2">
+                                <span
+                                  className={`h-2.5 w-2.5 shrink-0 rounded-full ${catStyle.dot}`}
+                                  aria-hidden="true"
+                                />
+                                <span className={`truncate text-[14.5px] ${textCls}`}>
+                                  {tx.mode === 'add' ? 'Money Added' : tx.category}
+                                </span>
+                              </span>
+                              <span
+                                className={`whitespace-nowrap text-[14.5px] tabular-nums ${
+                                  tx.mode === 'add'
+                                    ? darkMode
+                                      ? 'text-emerald-400'
+                                      : 'text-emerald-600'
+                                    : darkMode
+                                      ? 'text-amber-300'
+                                      : 'text-[#d97706]'
+                                }`}
+                              >
+                                {tx.mode === 'add' ? '+' : '−'} {formatMoney(tx.amount)}
+                              </span>
+                            </div>
+                            {tx.note && (
+                              <p
+                                className={`mt-1 pl-[18px] whitespace-pre-wrap break-words text-[12.5px] ${mutedCls}`}
+                              >
+                                {tx.note}
+                              </p>
+                            )}
+                            <div className="mt-1.5 flex items-center justify-between gap-2 pl-[18px]">
+                              <div
+                                className={`flex min-w-0 items-center gap-1.5 text-[11.5px] tabular-nums ${
+                                  darkMode ? 'text-[#7c9489]' : 'text-[#6c8279]'
+                                }`}
+                              >
+                                <Clock className="h-3 w-3 shrink-0" />
+                                <span className="truncate">{tx.date}</span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => requestEditTx(tx)}
+                                  aria-label={`Edit ${tx.mode === 'add' ? 'added money' : tx.category} (PIN required)`}
+                                  title="Edit (PIN required)"
+                                  className={`inline-flex h-7 items-center gap-1 rounded-[7px] border px-2 text-[11px] font-semibold ${outlineBtnCls}`}
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => requestDeleteTx(tx)}
+                                  aria-label={`Delete ${tx.mode === 'add' ? 'added money' : tx.category} (PIN required)`}
+                                  title="Delete (PIN required)"
+                                  className={`inline-flex h-7 items-center gap-1 rounded-[7px] border px-2 text-[11px] font-semibold transition-all duration-150 active:scale-95 ${
+                                    darkMode
+                                      ? 'border-[#4a2b2e] bg-[#2a191b] text-[#f87171] hover:bg-[#382124]'
+                                      : 'border-[#e8c6c8] bg-white text-[#c53b42] hover:bg-[#fdf2f2]'
+                                  }`}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span>Del</span>
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        </React.Fragment>
                       );
                     })
                   )}
                 </div>
+                <p
+                  className={`mt-2 flex items-center justify-center gap-1 text-[11px] ${mutedCls}`}
+                >
+                  <Lock className="h-3 w-3" />
+                  <span>Auto-keeps last 6 months • Older auto-removed • Edit &amp; Delete need PIN</span>
+                </p>
               </div>
             )}
           </div>
@@ -2477,7 +3722,7 @@ export function MoneyTrackerPreview() {
             aria-label="Mobile app navigation"
             className={`absolute bottom-0 left-0 right-0 flex items-center justify-around border-t px-3 py-2 ${
               darkMode
-                ? 'border-[#24342e] bg-[#121c18]'
+                ? 'border-[#22322c] bg-[#101a16]'
                 : 'border-[#dce5df] bg-white'
             }`}
           >
@@ -2521,12 +3766,14 @@ export function MoneyTrackerPreview() {
                 type="button"
                 aria-label="Close menu"
                 onClick={() => setMenuOpen(false)}
-                className="absolute inset-0 bg-[#07110d]/55"
+                className={`absolute inset-0 ${darkMode ? 'bg-black/65' : 'bg-[#07110d]/55'}`}
               />
               <aside
                 aria-label="App menu"
                 className={`relative z-10 flex h-full w-[78%] max-w-[270px] flex-col shadow-xl ${
-                  darkMode ? 'bg-[#15201c] text-[#eaf2ee]' : 'bg-white text-[#17221d]'
+                  darkMode
+                    ? 'border-l border-[#23352e] bg-[#131f1b] text-[#edf5f1]'
+                    : 'bg-white text-[#17221d]'
                 }`}
               >
                 <div className={`flex items-center justify-between border-b px-4 py-3.5 ${dividerCls}`}>
@@ -2597,6 +3844,48 @@ export function MoneyTrackerPreview() {
                   </span>
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setNotesOpen(true);
+                  }}
+                  className={`mx-3 mt-2.5 flex items-center justify-between rounded-[12px] border px-3.5 py-2.5 text-left transition-colors ${subBoxCls} ${
+                    darkMode ? 'hover:bg-[#192822]' : 'hover:bg-[#e9f0ec]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <StickyNote
+                      className={`h-4 w-4 ${darkMode ? 'text-[#7fd3ab]' : 'text-[#173f35]'}`}
+                    />
+                    <span className={`text-[13px] font-semibold ${textCls}`}>Notes</span>
+                  </span>
+                  <span className={`text-[12px] font-semibold tabular-nums ${mutedCls}`}>
+                    {notes.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setCalcOpen(true);
+                  }}
+                  className={`mx-3 mt-2.5 flex items-center justify-between rounded-[12px] border px-3.5 py-2.5 text-left transition-colors ${subBoxCls} ${
+                    darkMode ? 'hover:bg-[#192822]' : 'hover:bg-[#e9f0ec]'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Calculator
+                      className={`h-4 w-4 ${darkMode ? 'text-[#7fd3ab]' : 'text-[#173f35]'}`}
+                    />
+                    <span className={`text-[13px] font-semibold ${textCls}`}>Calculator</span>
+                  </span>
+                  <span className={`text-[11px] font-medium tracking-wider ${mutedCls}`}>
+                    + − × ÷
+                  </span>
+                </button>
+
                 {user?.emailVerified &&
                   user.email?.toLowerCase() === ADMIN_EMAIL && (
                     <button
@@ -2617,9 +3906,7 @@ export function MoneyTrackerPreview() {
                     </button>
                   )}
 
-                <div className={`flex-1 px-4 py-6 text-center text-[13px] ${mutedCls}`}>
-                  More sections coming soon.
-                </div>
+                <div className="flex-1" />
 
                 <div className={`mt-auto border-t px-4 py-3 text-center text-[11px] leading-relaxed ${dividerCls} ${mutedCls}`}>
                   Any idea? Share with us. Call{' '}
@@ -2642,10 +3929,12 @@ export function MoneyTrackerPreview() {
                 type="button"
                 aria-label="Close profile"
                 onClick={() => setProfileOpen(false)}
-                className="absolute inset-0 bg-[#0e1f19]/45"
+                className={`mt-backdrop-in absolute inset-0 ${
+                  darkMode ? 'bg-black/65 backdrop-blur-[2px]' : 'bg-[#0e1f19]/45'
+                }`}
               />
               <div
-                className={`relative z-10 max-h-[88%] w-full overflow-y-auto rounded-[18px] border p-4 shadow-xl ${surfaceCls}`}
+                className={`mt-modal-in relative z-10 max-h-[88%] w-full overflow-y-auto rounded-[18px] border p-4 shadow-xl ${surfaceCls}`}
               >
                 <form onSubmit={handleSaveProfile}>
                   <div className="flex items-center justify-between gap-2">
@@ -2665,7 +3954,9 @@ export function MoneyTrackerPreview() {
                       type="button"
                       onClick={() => photoInputRef.current?.click()}
                       aria-label="Choose profile photo"
-                      className="group relative flex h-18 w-18 items-center justify-center overflow-hidden rounded-full bg-[#173f35] text-[24px] font-bold text-white ring-2 ring-[#dce5df] transition-transform active:scale-95"
+                      className={`group relative flex h-18 w-18 items-center justify-center overflow-hidden rounded-full bg-[#173f35] text-[24px] font-bold text-white ring-2 transition-transform active:scale-95 ${
+                        darkMode ? 'ring-[#2c463c]' : 'ring-[#dce5df]'
+                      }`}
                     >
                       {profilePhoto ? (
                         <img
@@ -2748,26 +4039,72 @@ export function MoneyTrackerPreview() {
                   </button>
                 </form>
 
-                {/* Cloud Account Sync Section */}
+                {/* Google Drive Sync Section */}
                 <div className={`mt-4 border-t pt-3.5 ${dividerCls}`}>
-                  <div className={`flex items-center gap-1.5 text-[13px] font-bold ${textCls}`}>
-                    <Cloud className={`h-4 w-4 ${darkMode ? 'text-[#7fd3ab]' : 'text-[#173f35]'}`} />
-                    <span>Cloud Sync (Multi-Phone)</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className={`flex items-center gap-1.5 text-[13px] font-bold ${textCls}`}>
+                      <Cloud className={`h-4 w-4 ${darkMode ? 'text-[#7fd3ab]' : 'text-[#173f35]'}`} />
+                      <span>Google Drive Sync</span>
+                    </div>
+                    {user && (
+                      <span
+                        className={`text-[10px] font-semibold ${
+                          !online
+                            ? mutedCls
+                            : syncState === 'synced' && driveConnected
+                              ? darkMode
+                                ? 'text-[#34d399]'
+                                : 'text-[#059669]'
+                              : syncState === 'needs_reconnect' || !driveConnected
+                                ? darkMode
+                                  ? 'text-amber-300'
+                                  : 'text-amber-700'
+                                : mutedCls
+                        }`}
+                      >
+                        {!online
+                          ? 'Offline'
+                          : syncState === 'synced' && driveConnected
+                            ? 'Connected'
+                            : syncState === 'needs_reconnect' || !driveConnected
+                              ? 'Reconnect'
+                              : syncState === 'syncing'
+                                ? 'Syncing…'
+                                : 'Issue'}
+                      </span>
+                    )}
                   </div>
 
                   {!user ? (
                     <div className="mt-2">
                       <p className={`text-[12px] leading-relaxed ${mutedCls}`}>
-                        Sign in to sync your balance, history &amp; PIN lock across phones.
+                        Connect Google Drive to sync transactions, balance, notes, and custom categories in a private app-only folder across all your devices.
                       </p>
                       <button
                         type="button"
                         onClick={handleGoogleSignIn}
                         disabled={authBusy}
-                        className={`mt-2.5 flex w-full items-center justify-center gap-2 rounded-[10px] border px-3 py-2.5 text-[13px] font-bold disabled:opacity-60 ${outlineBtnCls}`}
+                        className={`mt-2.5 flex w-full items-center justify-center gap-2 rounded-[10px] border px-3 py-2.5 text-[13px] font-bold transition-transform active:scale-[0.98] disabled:opacity-60 ${outlineBtnCls}`}
                       >
-                        <Cloud className="h-4 w-4" />
-                        <span>{authBusy ? 'Signing in...' : 'Sign in with Google'}</span>
+                        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+                          <path
+                            fill="#4285F4"
+                            d="M23.49 12.27c0-.81-.07-1.6-.21-2.36H12v4.47h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.72z"
+                          />
+                          <path
+                            fill="#34A853"
+                            d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.29v3.11A12 12 0 0 0 12 24z"
+                          />
+                          <path
+                            fill="#FBBC05"
+                            d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l3.99-3.11z"
+                          />
+                          <path
+                            fill="#EA4335"
+                            d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l3.99 3.11c.95-2.84 3.6-4.95 6.72-4.95z"
+                          />
+                        </svg>
+                        <span>{authBusy ? 'Connecting...' : 'Continue with Google Drive'}</span>
                       </button>
                     </div>
                   ) : (
@@ -2778,82 +4115,86 @@ export function MoneyTrackerPreview() {
                       <div className={`mt-0.5 text-[11px] ${mutedCls}`}>
                         {!online
                           ? pendingOps.length > 0
-                            ? `Offline — ${pendingOps.length} waiting (Wi-Fi/Data auto-sync)`
-                            : 'Offline — auto-syncs on Wi-Fi / Mobile Data'
-                          : syncState === 'synced'
-                            ? pendingOps.length > 0
-                              ? `${pendingOps.length} waiting to sync (${netLabel})`
-                              : `Synced live (${netLabel})`
+                            ? `Offline — ${pendingOps.length} pending (auto-syncs when online)`
+                            : 'Offline — auto-syncs to Drive when online'
+                          : syncState === 'needs_reconnect' || !driveConnected
+                            ? 'Drive session paused — reconnect to resume auto-sync'
                             : syncState === 'syncing'
-                              ? 'Syncing with cloud...'
-                              : 'Sync needs attention'}
+                              ? 'Syncing with Google Drive...'
+                              : syncState === 'synced'
+                                ? driveLastSyncMs > 0
+                                  ? `Synced via Drive (${netLabel}) · ${new Date(driveLastSyncMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                                  : `Synced via Google Drive (${netLabel})`
+                                : 'Drive sync needs attention — will retry'}
                       </div>
-                      {pendingOps.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => void flushPendingQueue(true)}
-                          disabled={!online || sessionBlocked.active}
-                          className={`mt-2 inline-flex items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-[11px] font-semibold disabled:opacity-50 ${outlineBtnCls}`}
-                        >
-                          <RefreshCw className="h-3 w-3" />
-                          <span>Sync Now ({pendingOps.length})</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handleSignOut}
-                        disabled={authBusy}
-                        className={`mt-2 ml-1.5 inline-flex items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-[12px] font-semibold disabled:opacity-60 ${
-                          darkMode
-                            ? 'border-[#4a2b2e] bg-[#2a191b] text-[#f87171] hover:bg-[#362023]'
-                            : 'border-[#dce5df] bg-white text-[#c53b42] hover:bg-[#fdf2f2]'
-                        }`}
-                      >
-                        <LogOut className="h-3.5 w-3.5" />
-                        <span>Sign Out</span>
-                      </button>
 
-                      {/* Offline Conflict Rule Toggle */}
-                      <div className={`mt-2.5 border-t pt-2.5 ${dividerCls}`}>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {syncState === 'needs_reconnect' || !driveConnected ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleReconnectDrive()}
+                            disabled={authBusy || !online}
+                            className="inline-flex items-center gap-1.5 rounded-[8px] bg-gradient-to-r from-[#0d9488] to-[#0284c7] px-2.5 py-1.5 text-[11px] font-bold text-white transition-transform active:scale-95 disabled:opacity-50"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span>{authBusy ? 'Connecting...' : 'Reconnect Drive'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void flushPendingQueue(true)}
+                            disabled={!online || syncState === 'syncing'}
+                            className={`inline-flex items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-[11px] font-semibold transition-transform active:scale-95 disabled:opacity-50 ${outlineBtnCls}`}
+                          >
+                            <RefreshCw className={`h-3 w-3 ${syncState === 'syncing' ? 'animate-spin' : ''}`} />
+                            <span>
+                              {pendingOps.length > 0 ? `Sync Now (${pendingOps.length})` : 'Sync Now'}
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
-                          role="switch"
-                          aria-checked={firstWinsMode}
-                          onClick={toggleFirstWinsMode}
-                          className="flex w-full items-center justify-between gap-2 text-left"
+                          onClick={handleSignOut}
+                          disabled={authBusy}
+                          className={`inline-flex items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-[11px] font-semibold transition-transform active:scale-95 disabled:opacity-60 ${
+                            darkMode
+                              ? 'border-[#4a2b2e] bg-[#2a191b] text-[#f87171] hover:bg-[#362023]'
+                              : 'border-[#dce5df] bg-white text-[#c53b42] hover:bg-[#fdf2f2]'
+                          }`}
                         >
-                          <span>
-                            <span className={`block text-[12px] font-semibold ${textCls}`}>
-                              First Entry Wins
-                            </span>
-                            <span className={`block text-[10px] ${mutedCls}`}>
-                              {firstWinsMode
-                                ? 'Offline clash: keep whichever phone saves first'
-                                : 'Offline clash: add both phones’ entries'}
-                            </span>
-                          </span>
-                          <span
-                            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                              firstWinsMode
-                                ? 'bg-gradient-to-r from-[#10b981] to-[#0284c7]'
-                                : darkMode
-                                  ? 'bg-[#2a3f37]'
-                                  : 'bg-[#cbd8d0]'
+                          <LogOut className="h-3 w-3" />
+                          <span>Sign Out</span>
+                        </button>
+                      </div>
+
+                      <div className={`mt-2.5 border-t pt-2.5 ${dividerCls}`}>
+                        <p className={`text-[10px] leading-relaxed ${mutedCls}`}>
+                          Private app-only Google Drive folder syncs transactions, balance, notes, and custom categories across all phones signed into this Gmail with duplicate prevention &amp; automatic conflict merge.
+                        </p>
+                        {driveConnected && online && (
+                          <button
+                            type="button"
+                            onClick={requestResetDriveBackup}
+                            className={`mt-2 inline-flex items-center gap-1 text-[10.5px] font-semibold underline-offset-2 hover:underline ${
+                              darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
                             }`}
                           >
-                            <span
-                              className={`h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                                firstWinsMode ? 'translate-x-4' : 'translate-x-0.5'
-                              }`}
-                            />
-                          </span>
-                        </button>
+                            <Lock className="h-3 w-3" />
+                            <span>Reset Cloud Backup</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
 
                   {accountError && (
-                    <p className="mt-2 text-[12px] font-medium text-[#e05d65]">{accountError}</p>
+                    <p
+                      className={`mt-2 text-[12px] font-medium ${
+                        darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                      }`}
+                    >
+                      {accountError}
+                    </p>
                   )}
                 </div>
 
@@ -2864,7 +4205,15 @@ export function MoneyTrackerPreview() {
                       <ShieldCheck className={`h-4 w-4 ${darkMode ? 'text-[#7fd3ab]' : 'text-[#173f35]'}`} />
                       <span>App PIN Lock</span>
                     </div>
-                    <span className={`text-[11px] font-semibold ${mutedCls}`}>
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        pinActive
+                          ? darkMode
+                            ? 'text-[#34d399]'
+                            : 'text-[#059669]'
+                          : mutedCls
+                      }`}
+                    >
                       {pinActive ? 'ON' : 'OFF'}
                     </span>
                   </div>
@@ -2889,7 +4238,11 @@ export function MoneyTrackerPreview() {
                           <button
                             type="button"
                             onClick={handleLockNow}
-                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[10px] bg-[#173f35] px-2.5 py-2 text-[12px] font-semibold text-white hover:opacity-95"
+                            className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-[10px] px-2.5 py-2 text-[12px] font-semibold text-white ${
+                              darkMode
+                                ? 'border border-[#24594a] bg-[#164236] hover:bg-[#1c5243]'
+                                : 'bg-[#173f35] hover:opacity-95'
+                            }`}
                           >
                             <Lock className="h-3.5 w-3.5" />
                             <span>Lock Now</span>
@@ -2970,7 +4323,7 @@ export function MoneyTrackerPreview() {
                                   Balance Edit Lock
                                 </span>
                                 <span className={`block text-[10px] ${mutedCls}`}>
-                                  Compact PIN popup to add/edit balance
+                                  Always required for Balance Add/Less &amp; History Edit/Delete
                                 </span>
                               </span>
                               <span
@@ -2990,7 +4343,11 @@ export function MoneyTrackerPreview() {
                               </span>
                             </button>
                             {!pinScope.lockApp && !pinScope.lockBalance && (
-                              <p className="text-[10px] font-medium text-amber-500">
+                              <p
+                                className={`text-[10px] font-medium ${
+                                  darkMode ? 'text-amber-300' : 'text-[#b45309]'
+                                }`}
+                              >
                                 Both switches are off — turn one on to use your saved PIN.
                               </p>
                             )}
@@ -3034,7 +4391,13 @@ export function MoneyTrackerPreview() {
                         </>
                       )}
                       {pinFormError && (
-                        <p className="text-[12px] font-medium text-[#e05d65]">{pinFormError}</p>
+                        <p
+                          className={`text-[12px] font-medium ${
+                            darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                          }`}
+                        >
+                          {pinFormError}
+                        </p>
                       )}
                       <div className="flex gap-2">
                         <button
@@ -3137,7 +4500,13 @@ export function MoneyTrackerPreview() {
                           Answer is saved securely as a hash (case-insensitive).
                         </p>
                         {qaError && (
-                          <p className="text-[11px] font-medium text-[#e05d65]">{qaError}</p>
+                          <p
+                            className={`text-[11px] font-medium ${
+                              darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                            }`}
+                          >
+                            {qaError}
+                          </p>
                         )}
                         <div className="flex gap-2">
                           <button
@@ -3172,8 +4541,8 @@ export function MoneyTrackerPreview() {
             <div
               role="dialog"
               aria-modal="true"
-              aria-label="Enter PIN to edit balance"
-              className="absolute inset-0 z-30 flex items-center justify-center p-4"
+              aria-label="Enter PIN to continue"
+              className="absolute inset-0 z-40 flex items-center justify-center p-4"
             >
               <button
                 type="button"
@@ -3189,19 +4558,24 @@ export function MoneyTrackerPreview() {
                   setPinEntry('');
                   setPinUnlockError('');
                 }}
-                className="absolute inset-0 bg-[#071612]/50 backdrop-blur-[2px]"
+                className="mt-backdrop-in absolute inset-0 bg-[#071612]/55 backdrop-blur-[3px]"
               />
               <div
-                className={`relative z-10 w-full max-w-[266px] rounded-[20px] border p-4 shadow-[0_20px_44px_-12px_rgba(0,0,0,0.45)] ${surfaceCls}`}
+                className={`mt-modal-in relative z-10 w-full max-w-[278px] rounded-[22px] border p-4 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.58)] ${surfaceCls}`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0d9488] to-[#0284c7] text-white">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0d9488] to-[#0284c7] text-white shadow-sm">
                       <Lock className="h-3.5 w-3.5" />
                     </span>
-                    <span className={`truncate text-[13px] font-bold ${textCls}`}>
-                      PIN to Edit Balance
-                    </span>
+                    <div className="min-w-0">
+                      <span className={`block truncate text-[13.5px] font-bold leading-tight ${textCls}`}>
+                        {pinPopupTitle}
+                      </span>
+                      <span className={`block text-[10px] leading-tight ${mutedCls}`}>
+                        Enter your 4–6 digit PIN to continue
+                      </span>
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -3217,25 +4591,25 @@ export function MoneyTrackerPreview() {
                       setPinEntry('');
                       setPinUnlockError('');
                     }}
-                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border ${iconBtnCls}`}
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] border transition-colors ${iconBtnCls}`}
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
 
                 <div
-                  className={`mx-auto mt-3 flex h-9 w-fit items-center justify-center gap-2.5 rounded-full border px-4 transition-transform duration-150 ${
+                  className={`mx-auto mt-3.5 flex h-10 w-fit items-center justify-center gap-2.5 rounded-full border px-4 ${
                     darkMode
                       ? 'border-[#2b4239] bg-[#0d1714]'
                       : 'border-[#d2e3dc] bg-[#f1f7f5]'
-                  } ${pinShake ? 'translate-x-1.5 border-amber-400' : 'translate-x-0'}`}
+                  } ${pinShake ? 'mt-pin-shake border-amber-400' : ''}`}
                 >
                   {Array.from({ length: totalDots }).map((_, i) => (
                     <span
                       key={i}
-                      className={`h-2.5 w-2.5 rounded-full transition-all duration-120 ${
+                      className={`h-2.5 w-2.5 rounded-full transition-colors duration-150 ${
                         i < pinEntry.length
-                          ? 'scale-110 bg-gradient-to-br from-[#0d9488] to-[#0284c7]'
+                          ? 'mt-dot-pop bg-gradient-to-br from-[#0d9488] to-[#0284c7] shadow-[0_0_8px_rgba(13,148,136,0.55)]'
                           : darkMode
                             ? 'border border-[#4a6b5e] bg-transparent'
                             : 'border border-[#9ab8ad] bg-transparent'
@@ -3244,16 +4618,26 @@ export function MoneyTrackerPreview() {
                   ))}
                 </div>
 
-                <div className="mt-1.5 min-h-[16px] text-center">
-                  {pinUnlockError ? (
-                    <p className="text-[11px] font-medium text-amber-500">{pinUnlockError}</p>
-                  ) : cooldownLeft > 0 ? (
-                    <p className={`text-[11px] tabular-nums ${mutedCls}`}>
-                      Wait {cooldownLeft}s
+                <div className="mt-2 min-h-[18px] text-center">
+                  {cooldownLeft > 0 ? (
+                    <p
+                      className={`text-[11px] font-semibold tabular-nums ${
+                        darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                      }`}
+                    >
+                      Too many wrong attempts. Try again in {cooldownLeft}s.
+                    </p>
+                  ) : pinUnlockError ? (
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        darkMode ? 'text-amber-300' : 'text-[#d97706]'
+                      }`}
+                    >
+                      {pinUnlockError}
                     </p>
                   ) : (
-                    <span className={`text-[10px] ${mutedCls}`}>
-                      Auto-opens on correct PIN
+                    <span className={`text-[10.5px] ${mutedCls}`}>
+                      Secured with salted PIN verification
                     </span>
                   )}
                 </div>
@@ -3349,6 +4733,442 @@ export function MoneyTrackerPreview() {
             </div>
           )}
 
+          {/* PIN Required Prompt when user tries to Edit/Delete without a PIN set */}
+          {pinRequiredModalOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="PIN required"
+              className="absolute inset-0 z-40 flex items-center justify-center p-4"
+            >
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setPinRequiredModalOpen(false)}
+                className="absolute inset-0 bg-[#071612]/50 backdrop-blur-[2px]"
+              />
+              <div className={`relative z-10 w-full max-w-[290px] rounded-[20px] border p-5 text-center shadow-xl ${surfaceCls}`}>
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#0d9488] to-[#0284c7] text-white">
+                  <Lock className="h-5 w-5" />
+                </div>
+                <h4 className={`mt-3 text-[16px] font-bold ${textCls}`}>PIN Setup Required</h4>
+                <p className={`mt-1.5 text-[12.5px] leading-relaxed ${mutedCls}`}>
+                  To protect your records, set a 4–6 digit PIN before changing your balance, editing/deleting any transaction, or resetting Cloud Sync.
+                </p>
+                <div className="mt-4 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPinRequiredModalOpen(false);
+                      setProfileOpen(true);
+                      setPinMode('set');
+                    }}
+                    className="w-full rounded-[11px] bg-gradient-to-r from-[#0d9488] to-[#0284c7] px-4 py-2.5 text-[13px] font-bold text-white"
+                  >
+                    Set Up PIN Now
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPinRequiredModalOpen(false)}
+                    className={`w-full rounded-[11px] border px-4 py-2 text-[12.5px] font-semibold ${outlineBtnCls}`}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Edit Transaction Modal (opened only after PIN verification) */}
+          {editingTx && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Edit transaction"
+              className="absolute inset-0 z-30 flex items-center justify-center p-4"
+            >
+              <button
+                type="button"
+                aria-label="Close edit dialog"
+                onClick={() => {
+                  clearPinGrant();
+                  setEditingTx(null);
+                  setEditError('');
+                }}
+                className="absolute inset-0 bg-[#071612]/55 backdrop-blur-[2px]"
+              />
+              <form
+                onSubmit={handleSaveEditedTx}
+                className={`relative z-10 w-full max-w-[320px] rounded-[20px] border p-4 shadow-xl ${surfaceCls}`}
+              >
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h4 className={`text-[16px] font-bold ${textCls}`}>
+                    Edit {editingTx.mode === 'add' ? 'Money Added' : 'Expense'}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPinGrant();
+                      setEditingTx(null);
+                      setEditError('');
+                    }}
+                    aria-label="Close"
+                    className={`flex h-7 w-7 items-center justify-center rounded-[8px] border ${iconBtnCls}`}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <label className={`block text-[12px] font-semibold ${textCls}`}>
+                  Amount (৳)
+                </label>
+                <input
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  inputMode="decimal"
+                  value={editAmount}
+                  onChange={(e) => {
+                    setEditAmount(e.target.value);
+                    setEditError('');
+                  }}
+                  className={`mt-1 w-full rounded-[10px] border px-3 py-2 text-[14px] tabular-nums ${inputCls}`}
+                />
+
+                {editingTx.mode === 'expense' && (
+                  <>
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <label className={`block text-[12px] font-semibold ${textCls}`}>
+                        Category
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditCustomCatOpen((v) => !v);
+                          setEditCustomCatError('');
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-[7px] border px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                          darkMode
+                            ? 'border-[#274639] bg-[#132920] text-[#7fd3ab] hover:bg-[#1a372b]'
+                            : 'border-[#c8dfd4] bg-[#eef8f3] text-[#0f5c45] hover:bg-[#dff1e8]'
+                        }`}
+                      >
+                        <Plus className="h-3 w-3" />
+                        Custom
+                      </button>
+                    </div>
+                    <select
+                      value={editCategory}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__custom__') {
+                          setEditCustomCatOpen(true);
+                          setEditCustomCatError('');
+                          return;
+                        }
+                        setEditCategory(val);
+                        if (val !== 'Bazar') setEditBazarSub('');
+                        if (val !== 'Transportation') {
+                          setEditTransportStart('');
+                          setEditTransportDest('');
+                        }
+                        setEditError('');
+                      }}
+                      className={`mt-1 w-full rounded-[10px] border px-3 py-2 text-[14px] ${inputCls}`}
+                    >
+                      <option value="" className={optionCls}>Select</option>
+                      {allCategories.map((c) => (
+                        <option key={c} value={c} className={optionCls}>
+                          {c}
+                        </option>
+                      ))}
+                      {editCategory &&
+                        editCategory !== '__custom__' &&
+                        !allCategories.includes(editCategory) && (
+                          <option value={editCategory} className={optionCls}>
+                            {editCategory}
+                          </option>
+                        )}
+                      <option value="__custom__" className={optionCls}>
+                        + Add Custom Category...
+                      </option>
+                    </select>
+
+                    {editCustomCatOpen && (
+                      <div className={`mt-2 rounded-[9px] border p-2 ${subBoxCls}`}>
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            maxLength={MAX_CATEGORY_LEN}
+                            value={editCustomCatInput}
+                            onChange={(e) => {
+                              setEditCustomCatInput(e.target.value);
+                              setEditCustomCatError('');
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                addCustomCategory(editCustomCatInput, 'edit');
+                              }
+                            }}
+                            placeholder="New category name"
+                            className={`min-w-0 flex-1 rounded-[7px] border px-2 py-1 text-[12.5px] ${inputCls}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => addCustomCategory(editCustomCatInput, 'edit')}
+                            className="shrink-0 rounded-[7px] bg-[#198754] px-2.5 py-1 text-[11.5px] font-bold text-white"
+                          >
+                            Add
+                          </button>
+                        </div>
+                        {editCustomCatError && (
+                          <p
+                            className={`mt-1 text-[11px] font-medium ${
+                              darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                            }`}
+                          >
+                            {editCustomCatError}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {editCategory === 'Bazar' && (
+                      <div className="mt-2">
+                        <label className={`block text-[12px] font-semibold ${textCls}`}>
+                          Bazar Subcategory{' '}
+                          <span className={darkMode ? 'text-[#38bdf8]' : 'text-[#0284c7]'}>*</span>
+                        </label>
+                        <select
+                          value={editBazarSub}
+                          onChange={(e) => {
+                            setEditBazarSub(e.target.value);
+                            setEditError('');
+                          }}
+                          className={`mt-1 w-full rounded-[10px] border px-3 py-2 text-[13.5px] ${inputCls}`}
+                        >
+                          <option value="" className={optionCls}>Select subcategory</option>
+                          {BAZAR_SUBCATEGORIES.map((sub) => (
+                            <option key={sub} value={sub} className={optionCls}>
+                              {sub}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {editCategory === 'Transportation' && (
+                      <div className="mt-2 space-y-2">
+                        <div>
+                          <label className={`block text-[12px] font-semibold ${textCls}`}>
+                            Address 1 (Start){' '}
+                            <span className={darkMode ? 'text-[#38bdf8]' : 'text-[#0284c7]'}>*</span>
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={MAX_ROUTE_ADDR_LEN}
+                            value={editTransportStart}
+                            onChange={(e) => {
+                              setEditTransportStart(e.target.value);
+                              setEditError('');
+                            }}
+                            placeholder="e.g., Mirpur 10"
+                            className={`mt-1 w-full rounded-[10px] border px-3 py-1.5 text-[13px] ${inputCls}`}
+                          />
+                        </div>
+                        <div>
+                          <label className={`block text-[12px] font-semibold ${textCls}`}>
+                            Address 2 (Destination){' '}
+                            <span className={darkMode ? 'text-[#38bdf8]' : 'text-[#0284c7]'}>*</span>
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={MAX_ROUTE_ADDR_LEN}
+                            value={editTransportDest}
+                            onChange={(e) => {
+                              setEditTransportDest(e.target.value);
+                              setEditError('');
+                            }}
+                            placeholder="e.g., Motijheel"
+                            className={`mt-1 w-full rounded-[10px] border px-3 py-1.5 text-[13px] ${inputCls}`}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={`block text-[12px] font-semibold ${textCls}`}>Date</label>
+                    <input
+                      type="date"
+                      value={editDate}
+                      onChange={(e) => setEditDate(e.target.value)}
+                      className={`mt-1 w-full rounded-[10px] border px-2 py-2 text-[12.5px] ${inputCls}`}
+                    />
+                  </div>
+                  <div>
+                    <label className={`block text-[12px] font-semibold ${textCls}`}>Time</label>
+                    <input
+                      type="time"
+                      value={editTime}
+                      onChange={(e) => setEditTime(e.target.value)}
+                      className={`mt-1 w-full rounded-[10px] border px-2 py-2 text-[12.5px] ${inputCls}`}
+                    />
+                  </div>
+                </div>
+
+                <label className={`mt-2.5 block text-[12px] font-semibold ${textCls}`}>
+                  {editingTx.mode === 'expense' && editCategory === 'Transportation'
+                    ? 'Extra Note (Optional)'
+                    : 'Note'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={500}
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  placeholder="Optional note"
+                  className={`mt-1 w-full rounded-[10px] border px-3 py-2 text-[13.5px] ${inputCls}`}
+                />
+
+                {editError && (
+                  <p
+                    className={`mt-2 text-[12px] font-medium ${
+                      darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                    }`}
+                  >
+                    {editError}
+                  </p>
+                )}
+
+                <div className="mt-3.5 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPinGrant();
+                      setEditingTx(null);
+                      setEditError('');
+                    }}
+                    className={`flex-1 rounded-[10px] border px-3 py-2.5 text-[13px] font-semibold ${outlineBtnCls}`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 rounded-[10px] bg-gradient-to-r from-[#0d9488] to-[#0284c7] px-3 py-2.5 text-[13px] font-bold text-white"
+                  >
+                    Save Changes
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Delete Transaction Confirmation Modal (opened only after PIN verification) */}
+          {deletingTx && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Delete transaction"
+              className="absolute inset-0 z-30 flex items-center justify-center p-4"
+            >
+              <button
+                type="button"
+                aria-label="Close delete dialog"
+                onClick={() => {
+                  clearPinGrant();
+                  setDeletingTx(null);
+                  setDeleteError('');
+                }}
+                className="absolute inset-0 bg-[#071612]/55 backdrop-blur-[2px]"
+              />
+              <div className={`relative z-10 w-full max-w-[300px] rounded-[20px] border p-5 text-center shadow-xl ${surfaceCls}`}>
+                <div
+                  className={`mx-auto flex h-11 w-11 items-center justify-center rounded-full ${
+                    darkMode ? 'bg-[#3a1f22] text-[#f87171]' : 'bg-[#fdf2f2] text-[#c53b42]'
+                  }`}
+                >
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <h4 className={`mt-3 text-[16px] font-bold ${textCls}`}>Delete This Entry?</h4>
+                <p className={`mt-1 text-[12.5px] ${mutedCls}`}>
+                  This will remove the record and adjust your balance automatically.
+                </p>
+                <div className={`mt-3 rounded-[11px] border p-2.5 text-left text-[12.5px] ${subBoxCls}`}>
+                  <div className="flex items-center justify-between font-bold">
+                    <span className={textCls}>
+                      {deletingTx.mode === 'add' ? 'Money Added' : deletingTx.category}
+                    </span>
+                    <span
+                      className={
+                        deletingTx.mode === 'add'
+                          ? darkMode
+                            ? 'text-emerald-400'
+                            : 'text-emerald-600'
+                          : darkMode
+                            ? 'text-amber-300'
+                            : 'text-[#d97706]'
+                      }
+                    >
+                      {deletingTx.mode === 'add' ? '+' : '−'} {formatMoney(deletingTx.amount)}
+                    </span>
+                  </div>
+                  <div className={`mt-0.5 text-[11px] ${mutedCls}`}>{deletingTx.date}</div>
+                  {deletingTx.note && (
+                    <div className={`mt-1 text-[11.5px] ${mutedCls}`}>{deletingTx.note}</div>
+                  )}
+                </div>
+                {deleteError && (
+                  <p
+                    className={`mt-2 text-[12px] font-medium ${
+                      darkMode ? 'text-[#f87171]' : 'text-[#c53b42]'
+                    }`}
+                  >
+                    {deleteError}
+                  </p>
+                )}
+                <div className="mt-4 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPinGrant();
+                      setDeletingTx(null);
+                      setDeleteError('');
+                    }}
+                    className={`flex-1 rounded-[10px] border px-3 py-2.5 text-[13px] font-semibold ${outlineBtnCls}`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmDeleteTx}
+                    className="flex-1 rounded-[10px] bg-[#c53b42] px-3 py-2.5 text-[13px] font-bold text-white hover:bg-[#ad3238]"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Notes & Calculator Modals */}
+          <NotesModal
+            open={notesOpen}
+            darkMode={darkMode}
+            notes={notes}
+            onClose={() => setNotesOpen(false)}
+            onSaveNote={handleSaveNote}
+            onDeleteNote={handleDeleteNote}
+          />
+          <CalculatorModal
+            open={calcOpen}
+            darkMode={darkMode}
+            onClose={() => setCalcOpen(false)}
+          />
+
           {/* 4–6 Digit App PIN Lock Overlay */}
           {isLocked && pinActive && (
             <div
@@ -3386,16 +5206,16 @@ export function MoneyTrackerPreview() {
                     </p>
 
                     <div
-                      className={`mt-5 flex h-11 items-center justify-center gap-3 rounded-full border border-white/15 bg-white/10 px-6 transition-transform duration-150 ${
-                        pinShake ? 'translate-x-2 border-[#fbbf24]/70' : 'translate-x-0'
+                      className={`mt-5 flex h-11 items-center justify-center gap-3 rounded-full border border-white/15 bg-white/10 px-6 ${
+                        pinShake ? 'mt-pin-shake border-[#fbbf24]/70' : ''
                       }`}
                     >
                       {Array.from({ length: totalDots }).map((_, i) => (
                         <span
                           key={i}
-                          className={`h-3.5 w-3.5 rounded-full transition-all duration-150 ${
+                          className={`h-3.5 w-3.5 rounded-full transition-colors duration-150 ${
                             i < pinEntry.length
-                              ? 'scale-110 bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)]'
+                              ? 'mt-dot-pop bg-white shadow-[0_0_12px_rgba(255,255,255,0.7)]'
                               : 'border border-white/45 bg-white/10'
                           }`}
                         />
@@ -3660,57 +5480,6 @@ export function MoneyTrackerPreview() {
             </div>
           )}
 
-          {/* Single-Device Active Session Blocking Overlay */}
-          {sessionBlocked.active && user && online && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Account active on another device"
-              className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-gradient-to-br from-[#0f2922] via-[#134e4a] to-[#0c4a6e] px-5 py-6 text-white"
-            >
-              <div className="w-full max-w-[300px] rounded-[22px] border border-white/15 bg-white/10 p-5 text-center shadow-[0_18px_40px_rgba(0,0,0,0.28)] backdrop-blur-md">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-amber-400 to-orange-500 ring-2 ring-white/25">
-                  <Smartphone className="h-6 w-6 text-white" />
-                </div>
-                <h3 className="mt-3 text-[17px] font-bold">Active on another device</h3>
-                <p className="mt-1.5 text-[12px] leading-relaxed text-[#d1ebe2]">
-                  Your account is currently open on{' '}
-                  <span className="font-semibold text-white">
-                    {sessionBlocked.deviceLabel || 'another phone'}
-                  </span>
-                  . Only one device can stay logged in at a time.
-                </p>
-
-                <div className="mt-4 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleClaimSession()}
-                    disabled={sessionBusy}
-                    className="h-10 w-full rounded-[11px] bg-gradient-to-r from-[#10b981] to-[#0284c7] text-[13px] font-bold text-white shadow transition-all active:scale-[0.98] disabled:opacity-60"
-                  >
-                    {sessionBusy ? 'Switching...' : 'Switch to This Device'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleRetrySession}
-                    disabled={sessionBusy}
-                    className="h-9 w-full rounded-[11px] border border-white/20 bg-white/10 text-[12px] font-semibold text-white hover:bg-white/15 disabled:opacity-60"
-                  >
-                    Try Again
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleSignOut()}
-                    disabled={authBusy}
-                    className="h-9 w-full rounded-[11px] border border-white/15 bg-transparent text-[12px] font-semibold text-[#cde6dc] hover:bg-white/10 disabled:opacity-60"
-                  >
-                    Sign Out
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Startup Launch Animation */}
           {splashStage !== 'done' && (
             <div
@@ -3733,6 +5502,56 @@ export function MoneyTrackerPreview() {
               </div>
               <div className="mt-6 h-1 w-28 overflow-hidden rounded-full bg-white/20">
                 <div className="mt-splash-bar h-full w-full rounded-full bg-gradient-to-r from-emerald-200 via-white to-sky-200" />
+              </div>
+            </div>
+          )}
+          {confirmResetDriveOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Reset Google Drive backup"
+              className="absolute inset-0 z-40 flex items-center justify-center p-4"
+            >
+              <button
+                type="button"
+                aria-label="Cancel reset"
+                onClick={() => {
+                  if (!resetDriveBusy) {
+                    clearPinGrant();
+                    setConfirmResetDriveOpen(false);
+                  }
+                }}
+                className="mt-backdrop-in absolute inset-0 bg-[#071612]/60 backdrop-blur-[3px]"
+              />
+              <div className={`mt-modal-in relative z-10 w-full max-w-[290px] rounded-[20px] border p-5 text-center shadow-2xl ${surfaceCls}`}>
+                <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-rose-500/15 text-rose-500">
+                  <Trash2 className="h-5 w-5" />
+                </div>
+                <h4 className={`mt-3 text-[16px] font-bold ${textCls}`}>Reset Drive Backup?</h4>
+                <p className={`mt-1.5 text-[12px] leading-relaxed ${mutedCls}`}>
+                  This deletes the saved backup file in your private Google Drive app folder and immediately uploads a fresh copy from this device.
+                </p>
+                <div className="mt-4 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={resetDriveBusy}
+                    onClick={() => {
+                      clearPinGrant();
+                      setConfirmResetDriveOpen(false);
+                    }}
+                    className={`flex-1 rounded-[10px] border py-2 text-[12px] font-semibold disabled:opacity-50 ${outlineBtnCls}`}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resetDriveBusy}
+                    onClick={() => void handleResetDriveBackup()}
+                    className="flex-1 rounded-[10px] bg-[#c53b42] py-2 text-[12px] font-bold text-white transition-transform active:scale-95 disabled:opacity-60"
+                  >
+                    {resetDriveBusy ? 'Resetting...' : 'Reset Backup'}
+                  </button>
+                </div>
               </div>
             </div>
           )}

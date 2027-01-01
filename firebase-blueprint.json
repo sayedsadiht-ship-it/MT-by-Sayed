@@ -80,7 +80,7 @@
         },
         "activeDeviceId": {
           "type": "string",
-          "description": "Persistent device ID holding the active single-device session (empty when signed out).",
+          "description": "Legacy optional field retained for backward compatibility. Same Gmail accounts operate with equal full permissions on multiple phones.",
           "minLength": 0,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]*$"
@@ -110,6 +110,10 @@
           "type": "integer",
           "description": "Client epoch milliseconds when the most recent accepted transaction was created."
         },
+        "customCategories": {
+          "type": "array",
+          "description": "User-saved custom expense categories (up to 50 items, each 1-40 chars) synced across all phones of the same Gmail account."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -137,7 +141,7 @@
     },
     "Transaction": {
       "title": "Transaction",
-      "description": "Append-only income or expense ledger entry scoped to a single owner account.",
+      "description": "Income or expense ledger entry scoped to a single owner account, editable and deletable by the verified owner (or admin) with atomic balance recalculation.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -189,16 +193,64 @@
         "dateLabel",
         "createdAt"
       ]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Personal note scoped to a single Gmail account and synchronized equally across all phones.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the parent user document.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Note title.",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "body": {
+          "type": "string",
+          "description": "Note body text.",
+          "minLength": 0,
+          "maxLength": 5000
+        },
+        "dateLabel": {
+          "type": "string",
+          "description": "Formatted last-updated timestamp in Asia/Dhaka.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on every create and update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "body",
+        "dateLabel",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
-      "description": "Private user account summary, profile metadata, and PIN verifier (owner read/write, verified app admin read/list/update)."
+      "description": "Private user account summary, profile metadata, custom categories, and PIN verifier (equal full access for every phone signed in with the same Gmail account, plus verified app admin)."
     },
     "/users/{userId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
-      "description": "Private append-only income and expense history subcollection for each user (owner read/create, verified app admin read/list/create)."
+      "description": "Private income and expense history subcollection for each user (equal full access across all phones of the same Gmail account, plus verified app admin)."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "Private notes subcollection for each user (equal full access across all phones of the same Gmail account, plus verified app admin)."
     }
   }
 }
