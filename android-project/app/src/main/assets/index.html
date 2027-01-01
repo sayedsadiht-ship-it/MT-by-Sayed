@@ -582,33 +582,50 @@ html,body,.modal-card,.drawer,.calc-card{-webkit-overflow-scrolling:touch;oversc
         <button id="choosePhotoBtn" type="button" class="link-btn">Add Photo</button>
         <button id="removePhotoBtn" type="button" class="link-btn remove hidden">Remove</button>
       </div>
-      <span class="hint" style="font-size:11px">Photo stays saved on this device</span>
+      <span class="hint" style="font-size:11px">Photo &amp; name sync across your phones</span>
       <input id="profilePhotoFile" type="file" accept="image/*" class="hidden">
     </div>
     <label for="profileName">Name</label>
     <input id="profileName" type="text" maxlength="80" placeholder="Enter your name">
-    <label for="profileContact">Phone / Email <span class="opt-muted">(Optional)</span></label>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <label for="profileContact" id="profileContactLabel" style="margin:10px 0 4px">Phone / Email <span class="opt-muted">(Optional)</span></label>
+      <span id="profileAccountBadge" class="hidden" style="margin-top:6px;font-size:10.5px;font-weight:700;color:#4ade80"></span>
+    </div>
     <input id="profileContact" type="text" maxlength="120" placeholder="e.g. 017XX-XXXXXX">
     <button class="primary" id="saveProfile">Save Profile</button>
 
     <div class="section-div">
       <div class="section-head">
-        <span>Google Drive Sync</span>
+        <span>Cloud Sync &amp; Login</span>
         <span id="cloudStatusBadge" class="sync-pill">Offline</span>
       </div>
       <div id="cloudSignedOutBox">
-        <p class="hint" style="margin:0 0 9px">Connect Google Drive to sync transactions, balance, notes, and custom categories in a private app-only folder across all your phones.</p>
-        <button id="googleSignInBtn" type="button" class="google-btn">
-          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="#4285F4" d="M23.49 12.27c0-.81-.07-1.6-.21-2.36H12v4.47h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.72z"/>
-            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.29v3.11A12 12 0 0 0 12 24z"/>
-            <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l3.99-3.11z"/>
-            <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l3.99 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
-          </svg>
-          <span id="googleSignInLabel">Continue with Google Drive</span>
-        </button>
+        <div class="box" style="margin:0 0 10px">
+          <div style="font-size:13px;font-weight:700;margin-bottom:3px">Phone Number + PIN Login (Free)</div>
+          <p class="hint" style="margin:0 0 8px;font-size:11px;line-height:1.45">No Google Drive setup needed. Use the same Phone Number &amp; 4–6 digit PIN on any phone to sync all data — same PIN locks balance &amp; transaction edits.</p>
+          <input id="phoneLoginInput" type="tel" inputmode="tel" maxlength="20" placeholder="Phone number (e.g. 017XX-XXXXXX)">
+          <input id="phonePinInput" type="password" inputmode="numeric" maxlength="6" placeholder="4–6 digit PIN" style="margin-top:8px;letter-spacing:.2em">
+          <div class="btn-row" style="margin-top:9px">
+            <button id="phoneLoginBtn" type="button" class="btn-sm dark">Login</button>
+            <button id="phoneSignUpBtn" type="button" class="btn-sm green">Create Account</button>
+          </div>
+        </div>
         <div class="error" id="authError"></div>
         <div id="authInfo" class="hint auth-info"></div>
+        <details class="email-details" id="googleDriveDetails" style="margin-top:8px">
+          <summary>Or use Google Drive Sync (Optional)</summary>
+          <div style="margin-top:8px">
+            <button id="googleSignInBtn" type="button" class="google-btn">
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.49 12.27c0-.81-.07-1.6-.21-2.36H12v4.47h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.72z"/>
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.29v3.11A12 12 0 0 0 12 24z"/>
+                <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l3.99-3.11z"/>
+                <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l3.99 3.11c.95-2.84 3.6-4.95 6.72-4.95z"/>
+              </svg>
+              <span id="googleSignInLabel">Continue with Google Drive</span>
+            </button>
+          </div>
+        </details>
         <details class="email-details" id="emailAuthDetails">
           <summary>Or use Email &amp; Password</summary>
           <div style="margin-top:8px">
@@ -1190,7 +1207,7 @@ const PIN_SCOPE_KEY = 'moneyTrackerPinScope_local';
 const DEVICE_ID_KEY = 'moneyTrackerDeviceId_local';
 const PENDING_OPS_KEY = 'moneyTrackerPendingOps_local';
 const SYNC_META_KEY = 'moneyTrackerSyncMeta_local';
-let pinScope = { lockApp: true, lockBalance: false };
+let pinScope = { lockApp: true, lockBalance: true };
 let deviceId = '';
 let pendingOps = [];
 let syncMeta = { syncVersion: 0, firstWinsMode: false, policyVersion: 2 };
@@ -1209,7 +1226,7 @@ function readPinScope() {
     const raw = localStorage.getItem(PIN_SCOPE_KEY);
     if (raw) {
       const p = JSON.parse(raw);
-      pinScope = { lockApp: p && p.lockApp !== false, lockBalance: Boolean(p && p.lockBalance) };
+      pinScope = { lockApp: p && p.lockApp !== false, lockBalance: !(p && p.lockBalance === false) };
     }
   } catch (e) {}
 }
@@ -1701,8 +1718,39 @@ function renderProfile() {
   renderPinUI();
 }
 
+function normalizePhoneDigits(raw) {
+  let d = String(raw || '').replace(/\D+/g, '');
+  if (d.startsWith('8801') && d.length === 13) d = '0' + d.slice(3);
+  return d;
+}
+function isPhoneAuthEmail(email) {
+  return /^p[0-9]{7,15}@moneytracker\.local$/i.test(String(email || '').trim());
+}
+function formatPhoneLabel(email) {
+  const m = String(email || '').match(/^p([0-9]{7,15})@moneytracker\.local$/i);
+  return m ? m[1] : String(email || '');
+}
+function isPhoneSession() {
+  return Boolean(authSession && authSession.uid && isPhoneAuthEmail(authSession.email));
+}
+function canCloudSyncNow() {
+  return Boolean(authSession && authSession.uid && (isPhoneSession() || getDriveAccessToken()));
+}
+async function sha256HexPlain(str) {
+  if (window.crypto && window.crypto.subtle) {
+    const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  return sha256Fallback(str);
+}
+async function derivePhonePassword(digits, pin) {
+  const h = await sha256HexPlain('mt_phone_auth_v1:' + digits + ':' + pin);
+  return 'mt_v1_' + h.slice(0, 32);
+}
+
 function renderCloudUI() {
   const signedIn = Boolean(authSession && authSession.uid);
+  const phoneMode = isPhoneSession();
   const online = isOnline();
   const hasToken = Boolean(getDriveAccessToken());
   $('cloudSignedOutBox').classList.toggle('hidden', signedIn);
@@ -1711,38 +1759,61 @@ function renderCloudUI() {
     $('cloudStatusBadge').textContent = online ? getNetworkLabel() : 'Offline';
   } else if (!online) {
     $('cloudStatusBadge').textContent = driveDirty ? 'Offline (pending)' : 'Offline';
-  } else if (!authSession.emailVerified) {
+  } else if (!phoneMode && !authSession.emailVerified) {
     $('cloudStatusBadge').textContent = 'Verify email';
-  } else if (!hasToken) {
+  } else if (!phoneMode && !hasToken) {
     $('cloudStatusBadge').textContent = 'Connect Drive';
   } else if (syncInFlight) {
     $('cloudStatusBadge').textContent = 'Syncing...';
   } else if (driveDirty) {
     $('cloudStatusBadge').textContent = 'Pending sync';
   } else {
-    $('cloudStatusBadge').textContent = 'Drive Synced';
+    $('cloudStatusBadge').textContent = phoneMode ? 'Cloud Synced' : 'Drive Synced';
   }
   if (signedIn) {
-    $('cloudEmailLabel').textContent = authSession.email || '';
-    $('cloudVerifyBox').classList.toggle('hidden', Boolean(authSession.emailVerified));
+    $('cloudEmailLabel').textContent = phoneMode ? ('Phone: ' + formatPhoneLabel(authSession.email)) : (authSession.email || '');
+    $('cloudVerifyBox').classList.toggle('hidden', phoneMode || Boolean(authSession.emailVerified));
     if (!online) {
       $('cloudSyncMsg').textContent = driveDirty
-        ? 'Offline — pending changes will auto-sync to Drive when online'
-        : 'Offline — auto-syncs to Google Drive on Wi-Fi / Data';
-    } else if (!hasToken) {
+        ? 'Offline — pending changes will auto-sync when online'
+        : 'Offline — auto-syncs on Wi-Fi / Data';
+    } else if (!phoneMode && !hasToken) {
       $('cloudSyncMsg').textContent = 'Tap Connect Drive to enable private Google Drive sync';
     } else if (syncInFlight) {
-      $('cloudSyncMsg').textContent = 'Syncing with Google Drive...';
+      $('cloudSyncMsg').textContent = phoneMode ? 'Syncing with Cloud...' : 'Syncing with Google Drive...';
     } else if (driveDirty) {
       $('cloudSyncMsg').textContent = 'Local changes ready to sync (' + getNetworkLabel() + ')';
     } else if (driveLastSyncMs > 0) {
       const t = new Date(driveLastSyncMs).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-      $('cloudSyncMsg').textContent = 'Google Drive synced · ' + t;
+      $('cloudSyncMsg').textContent = (phoneMode ? 'Cloud synced · ' : 'Google Drive synced · ') + t;
     } else {
-      $('cloudSyncMsg').textContent = 'Connected to Google Drive app folder';
+      $('cloudSyncMsg').textContent = phoneMode ? 'Free Cloud Sync active (same Phone + PIN on all phones)' : 'Connected to Google Drive app folder';
     }
     const reconnectBtn = $('reconnectDriveBtn');
-    if (reconnectBtn) reconnectBtn.textContent = hasToken ? 'Reconnect Drive' : 'Connect Drive';
+    if (reconnectBtn) {
+      reconnectBtn.classList.toggle('hidden', phoneMode);
+      if (!phoneMode) reconnectBtn.textContent = hasToken ? 'Reconnect Drive' : 'Connect Drive';
+    }
+    const resetBtn = $('resetDriveBtn');
+    if (resetBtn) resetBtn.classList.toggle('hidden', phoneMode);
+  }
+  const cLabel = $('profileContactLabel');
+  const cBadge = $('profileAccountBadge');
+  const cInput = $('profileContact');
+  if (cLabel && cInput) {
+    if (signedIn) {
+      cLabel.textContent = 'Account Info';
+      if (cBadge) {
+        cBadge.textContent = phoneMode ? 'Phone + PIN Account' : 'Google Account';
+        cBadge.classList.remove('hidden');
+      }
+      cInput.value = phoneMode ? formatPhoneLabel(authSession.email) : (authSession.email || '');
+      cInput.readOnly = true;
+    } else {
+      cLabel.innerHTML = 'Phone / Email <span class="opt-muted">(Optional)</span>';
+      if (cBadge) cBadge.classList.add('hidden');
+      cInput.readOnly = false;
+    }
   }
   const mergeOn = !syncMeta.firstWinsMode;
   $('firstWinsToggle').setAttribute('aria-checked', String(mergeOn));
@@ -2444,7 +2515,7 @@ function createEmptyDriveDoc() {
     transactions: {},
     notes: {},
     categories: {},
-    profile: { name: "", contact: "", updatedMs: 0, deviceId },
+    profile: { name: "", contact: "", photo: "", updatedMs: 0, deviceId },
     pinLock: { pinEnabled: false, pinHash: "", pinSalt: "", pinLength: 0, pinQuestion: "", pinAnswerHash: "", pinAnswerSalt: "", updatedMs: 0, deviceId }
   };
 }
@@ -2530,9 +2601,12 @@ function sanitizeDriveDoc(raw) {
     }
   }
   if (raw.profile && typeof raw.profile === "object") {
+    const rawPhoto = typeof raw.profile.photo === "string" ? raw.profile.photo.trim() : "";
+    const okPhoto = rawPhoto && rawPhoto.length <= 100000 && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawPhoto) ? rawPhoto : "";
     base.profile = {
       name: String(raw.profile.name || "").trim().slice(0, 80),
       contact: String(raw.profile.contact || "").trim().slice(0, 120),
+      photo: okPhoto,
       updatedMs: Math.max(0, Math.floor(Number(raw.profile.updatedMs) || 0)),
       deviceId: String(raw.profile.deviceId || "").slice(0, 80)
     };
@@ -2716,7 +2790,17 @@ function applyDriveDocToApp(doc) {
       .sort((a, b) => (a.addedMs || 0) - (b.addedMs || 0))
       .map(c => c.name)
   ).slice(0, MAX_CUSTOM_CATEGORIES);
-  const localPhoto = safePhoto(data.profile && data.profile.photo);
+  const activeAcct = authSession && authSession.uid
+    ? (isPhoneSession() ? formatPhoneLabel(authSession.email) : (authSession.email || ''))
+    : '';
+  const hasRemoteProf = (doc.profile.updatedMs || 0) > 0;
+  const syncedPhoto = hasRemoteProf
+    ? safePhoto(doc.profile.photo || "")
+    : safePhoto(doc.profile.photo || (data.profile && data.profile.photo));
+  const syncedName = hasRemoteProf
+    ? (doc.profile.name || "")
+    : (doc.profile.name || (data.profile && data.profile.name) || "");
+  const syncedContact = doc.profile.contact || activeAcct || (data.profile && data.profile.contact) || "";
   data = {
     balance: clampBalance(round2(inc - sp)),
     income: clampBalance(inc),
@@ -2725,9 +2809,9 @@ function applyDriveDocToApp(doc) {
     notes: nextNotes,
     customCategories: nextCats,
     profile: {
-      name: doc.profile.name || (data.profile && data.profile.name) || "",
-      contact: doc.profile.contact || (data.profile && data.profile.contact) || "",
-      photo: localPhoto
+      name: syncedName,
+      contact: syncedContact,
+      photo: syncedPhoto
     },
     pinLock: normalizePin(doc.pinLock)
   };
@@ -2818,6 +2902,22 @@ async function driveApiFetch(url, opts, token) {
     err.isDriveAuth = true;
     throw err;
   }
+  if (res.status === 403) {
+    let reason = "";
+    try {
+      const txt = await res.clone().text();
+      if (txt.includes("accessNotConfigured") || txt.includes("SERVICE_DISABLED")) {
+        reason = "Google Drive API is disabled in Google Cloud Console. Enable Google Drive API first.";
+      } else if (txt.includes("insufficientPermissions") || txt.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT")) {
+        clearDriveAccessToken();
+        driveSyncState = "needs_reconnect";
+        reason = "Google Drive permission missing. Tap Connect Drive and allow access.";
+      }
+    } catch (e) {}
+    const err = new Error(reason || "Google Drive permission denied (403). Check Google Drive API & OAuth consent settings.");
+    err.isDriveAuth = true;
+    throw err;
+  }
   return res;
 }
 async function driveFindAllFiles(token) {
@@ -2889,7 +2989,7 @@ async function pushCustomCategoryChange(action, catName) {
     : { name: (prev && prev.name) || cleaned, addedMs: (prev && prev.addedMs) || now, updatedMs: now, deviceId, deletedAtMs: now };
   saveLocalDriveDoc(localDriveDoc);
   setDriveDirtyFlag(true);
-  if (authSession && isOnline() && getDriveAccessToken()) { syncFromCloud(false).catch(() => {}); }
+  if (authSession && isOnline() && canCloudSyncNow()) { syncFromCloud(false).catch(() => {}); }
 }
 
 async function pushNoteToCloud(noteObj) {
@@ -2905,7 +3005,7 @@ async function pushNoteToCloud(noteObj) {
   };
   saveLocalDriveDoc(localDriveDoc);
   setDriveDirtyFlag(true);
-  if (authSession && isOnline() && getDriveAccessToken()) { syncFromCloud(false).catch(() => {}); }
+  if (authSession && isOnline() && canCloudSyncNow()) { syncFromCloud(false).catch(() => {}); }
 }
 
 async function deleteNoteFromCloud(noteId) {
@@ -2919,15 +3019,352 @@ async function deleteNoteFromCloud(noteId) {
   };
   saveLocalDriveDoc(localDriveDoc);
   setDriveDirtyFlag(true);
-  if (authSession && isOnline() && getDriveAccessToken()) { syncFromCloud(false).catch(() => {}); }
+  if (authSession && isOnline() && canCloudSyncNow()) { syncFromCloud(false).catch(() => {}); }
 }
 
-async function syncFromCloud(forcePull) {
+async function runFirestoreSubQuery(uid, collectionId, token) {
+  const res = await fetch(FIRESTORE_BASE + ':runQuery', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({
+      parent: FIRESTORE_DOC_PREFIX + 'users/' + uid,
+      structuredQuery: {
+        from: [{ collectionId }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: 'ownerId' },
+            op: 'EQUAL',
+            value: { stringValue: uid }
+          }
+        }
+      }
+    })
+  });
+  if (!res.ok) return [];
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows.filter(r => r && r.document) : [];
+}
+
+function parseFsTimeMs(f) {
+  if (!f || !f.timestampValue) return 0;
+  const ms = Date.parse(f.timestampValue);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function buildUserAccountWrite(uid, docObj, isCreate) {
+  const inc = clampBalance(docObj.anchor.income + Object.keys(docObj.transactions || {}).reduce((s, k) => {
+    const t = docObj.transactions[k]; return (!t || t.deletedAtMs) ? s : (t.mode === 'add' ? round2(s + t.amount) : s);
+  }, 0));
+  const sp = clampBalance(docObj.anchor.spent + Object.keys(docObj.transactions || {}).reduce((s, k) => {
+    const t = docObj.transactions[k]; return (!t || t.deletedAtMs) ? s : (t.mode === 'expense' ? round2(s + t.amount) : s);
+  }, 0));
+  const bal = clampBalance(round2(inc - sp));
+  const pin = normalizePin(docObj.pinLock);
+  const cats = normalizeCustomCategories(
+    Object.keys(docObj.categories || {}).map(k => docObj.categories[k]).filter(c => c && !c.deletedAtMs && c.name).sort((a, b) => (a.addedMs || 0) - (b.addedMs || 0)).map(c => c.name)
+  ).slice(0, MAX_CUSTOM_CATEGORIES);
+  const nextRev = Math.max(1, (docObj.syncRev || 0) + 1);
+  const nowMs = Date.now();
+  const rawPhoto = String((docObj.profile && docObj.profile.photo) || '').trim();
+  const safePhotoData = rawPhoto && rawPhoto.length <= 100000 && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawPhoto) ? rawPhoto : '';
+  const fields = {
+    ownerId: strField(uid),
+    name: strField(String((docObj.profile && docObj.profile.name) || '').slice(0, 80)),
+    contact: strField(String((docObj.profile && docObj.profile.contact) || '').slice(0, 120)),
+    photoData: strField(safePhotoData),
+    balance: numField(bal),
+    income: numField(inc),
+    spent: numField(sp),
+    pinEnabled: boolField(pin.pinEnabled),
+    pinHash: strField(pin.pinEnabled ? pin.pinHash : ''),
+    pinSalt: strField(pin.pinEnabled ? pin.pinSalt : ''),
+    pinLength: { integerValue: String(pin.pinEnabled ? (pin.pinLength || 0) : 0) },
+    pinQuestion: strField(String(pin.pinQuestion || '').slice(0, 160)),
+    pinAnswerHash: strField(pin.pinAnswerHash || ''),
+    pinAnswerSalt: strField(pin.pinAnswerSalt || ''),
+    syncVersion: { integerValue: String(nextRev) },
+    lastTxDeviceId: strField(safeSyncId(deviceId) || 'android-device'),
+    lastTxClientMs: { integerValue: String(nowMs) },
+    customCategories: { arrayValue: { values: cats.map(c => strField(c)) } }
+  };
+  const transforms = [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }];
+  if (isCreate) transforms.push({ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' });
+  const write = {
+    update: { name: FIRESTORE_DOC_PREFIX + 'users/' + uid, fields },
+    updateTransforms: transforms
+  };
+  if (!isCreate) {
+    write.updateMask = { fieldPaths: Object.keys(fields).filter(k => k !== 'ownerId' && k !== 'createdAt') };
+  }
+  return { write, nextRev, nowMs };
+}
+
+async function syncPhoneFirestore(forcePull, isNewSignup) {
+  const uid = authSession && authSession.uid;
+  if (!uid) return;
+  const token = await ensureIdToken();
+  const userRes = await fetch(FIRESTORE_BASE + '/users/' + encodeURIComponent(uid), {
+    headers: { Authorization: 'Bearer ' + token }
+  });
+  const remoteExists = userRes.ok;
+  if (!remoteExists && userRes.status !== 404) {
+    throw new Error('Cloud read failed (' + userRes.status + ')');
+  }
+
+  if (!remoteExists) {
+    const uBuilt = buildUserAccountWrite(uid, localDriveDoc, true);
+    const writes = [uBuilt.write];
+    for (const id of Object.keys(localDriveDoc.transactions || {})) {
+      const tx = localDriveDoc.transactions[id];
+      if (!tx || tx.deletedAtMs || tx.amount <= 0) continue;
+      writes.push({
+        update: {
+          name: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/transactions/' + id,
+          fields: {
+            ownerId: strField(uid),
+            mode: strField(tx.mode === 'add' ? 'add' : 'expense'),
+            amount: numField(round2(tx.amount)),
+            category: strField(tx.mode === 'expense' ? String(tx.category || 'Other').slice(0, 60) : ''),
+            note: strField(String(tx.note || '').slice(0, 500)),
+            dateLabel: strField(String(tx.date || 'Synced').slice(0, 60) || 'Synced')
+          }
+        },
+        updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }]
+      });
+    }
+    for (const id of Object.keys(localDriveDoc.notes || {})) {
+      const n = localDriveDoc.notes[id];
+      if (!n || n.deletedAtMs) continue;
+      writes.push({
+        update: {
+          name: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/notes/' + id,
+          fields: {
+            ownerId: strField(uid),
+            title: strField(String(n.title || 'Untitled Note').slice(0, 120)),
+            body: strField(String(n.body || '').slice(0, 5000)),
+            dateLabel: strField(String(n.updatedAt || 'Synced').slice(0, 60) || 'Synced')
+          }
+        },
+        updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
+      });
+    }
+    await commitWrites(writes);
+    localDriveDoc = Object.assign({}, localDriveDoc, { syncRev: uBuilt.nextRev, updatedAtMs: uBuilt.nowMs });
+    return;
+  }
+
+  const userJson = await userRes.json();
+  const f = userJson.fields || {};
+  const remoteUpdMs = parseFsTimeMs(f.updatedAt) || Number((f.lastTxClientMs && f.lastTxClientMs.integerValue) || 0) || 1;
+  const remoteRev = Math.max(0, Math.floor(Number((f.syncVersion && f.syncVersion.integerValue) || 0)));
+
+  const [txRows, noteRows] = await Promise.all([
+    runFirestoreSubQuery(uid, 'transactions', token),
+    runFirestoreSubQuery(uid, 'notes', token)
+  ]);
+
+  const remoteTx = {};
+  let sumAdd = 0, sumSpent = 0;
+  for (const row of txRows) {
+    const docObj = row.document;
+    const id = String(docObj.name || '').split('/').pop();
+    const tf = docObj.fields || {};
+    const amt = round2(readFirestoreNum(tf.amount));
+    if (!id || !Number.isFinite(amt) || amt <= 0) continue;
+    const mode = readFirestoreStr(tf.mode) === 'add' ? 'add' : 'expense';
+    if (mode === 'add') sumAdd = round2(sumAdd + amt); else sumSpent = round2(sumSpent + amt);
+    const cMs = parseFsTimeMs(tf.createdAt) || remoteUpdMs;
+    remoteTx[id] = {
+      id, mode, amount: amt,
+      category: mode === 'expense' ? readFirestoreStr(tf.category).slice(0, 60) : '',
+      note: readFirestoreStr(tf.note).slice(0, 500),
+      date: readFirestoreStr(tf.dateLabel).slice(0, 60),
+      createdAtMs: cMs, updatedMs: cMs, deviceId: 'cloud'
+    };
+  }
+  const remoteNotes = {};
+  for (const row of noteRows) {
+    const docObj = row.document;
+    const id = String(docObj.name || '').split('/').pop();
+    const nf = docObj.fields || {};
+    if (!id) continue;
+    const uMs = parseFsTimeMs(nf.updatedAt) || remoteUpdMs;
+    remoteNotes[id] = {
+      id, title: readFirestoreStr(nf.title).slice(0, 120) || 'Untitled Note',
+      body: readFirestoreStr(nf.body).slice(0, 5000),
+      updatedAt: readFirestoreStr(nf.dateLabel).slice(0, 60),
+      updatedMs: uMs, deviceId: 'cloud'
+    };
+  }
+  const remoteCats = {};
+  const rawCats = (f.customCategories && f.customCategories.arrayValue && f.customCategories.arrayValue.values) || [];
+  normalizeCustomCategories(rawCats.map(v => readFirestoreStr(v))).forEach((c, i) => {
+    remoteCats[c.toLowerCase()] = { name: c, addedMs: i + 1, updatedMs: remoteUpdMs, deviceId: 'cloud' };
+  });
+
+  const rPin = normalizePin({
+    pinEnabled: Boolean(f.pinEnabled && f.pinEnabled.booleanValue),
+    pinHash: readFirestoreStr(f.pinHash),
+    pinSalt: readFirestoreStr(f.pinSalt),
+    pinLength: Number((f.pinLength && f.pinLength.integerValue) || 0),
+    pinQuestion: readFirestoreStr(f.pinQuestion),
+    pinAnswerHash: readFirestoreStr(f.pinAnswerHash),
+    pinAnswerSalt: readFirestoreStr(f.pinAnswerSalt)
+  });
+
+  const remoteDoc = sanitizeDriveDoc({
+    schemaVersion: 1,
+    syncRev: remoteRev,
+    updatedAtMs: remoteUpdMs,
+    updatedByDevice: 'cloud',
+    anchor: {
+      income: clampBalance(Math.max(0, round2(readFirestoreNum(f.income) - sumAdd))),
+      spent: clampBalance(Math.max(0, round2(readFirestoreNum(f.spent) - sumSpent))),
+      updatedMs: remoteUpdMs, deviceId: 'cloud'
+    },
+    prunedTxIds: [],
+    transactions: remoteTx,
+    notes: remoteNotes,
+    categories: remoteCats,
+    profile: { name: readFirestoreStr(f.name), contact: readFirestoreStr(f.contact), photo: readFirestoreStr(f.photoData), updatedMs: remoteUpdMs, deviceId: 'cloud' },
+    pinLock: Object.assign({}, rPin, { updatedMs: remoteUpdMs, deviceId: 'cloud' })
+  });
+
+  if (!driveDirty && !isNewSignup) {
+    localDriveDoc = remoteDoc;
+    return;
+  }
+
+  const merged = mergeDriveDocs(localDriveDoc, remoteDoc);
+  const uBuilt = buildUserAccountWrite(uid, merged, false);
+  const writes = [uBuilt.write];
+  const activeTx = new Set();
+  for (const id of Object.keys(merged.transactions || {})) {
+    const tx = merged.transactions[id];
+    if (!tx || tx.deletedAtMs || tx.amount <= 0) continue;
+    activeTx.add(id);
+    const r = remoteTx[id];
+    if (!r) {
+      writes.push({
+        update: {
+          name: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/transactions/' + id,
+          fields: {
+            ownerId: strField(uid), mode: strField(tx.mode === 'add' ? 'add' : 'expense'),
+            amount: numField(round2(tx.amount)),
+            category: strField(tx.mode === 'expense' ? String(tx.category || 'Other').slice(0, 60) : ''),
+            note: strField(String(tx.note || '').slice(0, 500)),
+            dateLabel: strField(String(tx.date || 'Synced').slice(0, 60) || 'Synced')
+          }
+        },
+        updateTransforms: [{ fieldPath: 'createdAt', setToServerValue: 'REQUEST_TIME' }]
+      });
+    } else if (r.amount !== tx.amount || r.category !== tx.category || r.note !== tx.note || r.date !== tx.date) {
+      writes.push({
+        update: {
+          name: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/transactions/' + id,
+          fields: {
+            amount: numField(round2(tx.amount)),
+            category: strField(r.mode === 'expense' ? String(tx.category || 'Other').slice(0, 60) : ''),
+            note: strField(String(tx.note || '').slice(0, 500)),
+            dateLabel: strField(String(tx.date || r.date || 'Synced').slice(0, 60) || 'Synced')
+          }
+        },
+        updateMask: { fieldPaths: ['amount', 'category', 'note', 'dateLabel'] }
+      });
+    }
+  }
+  for (const rid of Object.keys(remoteTx)) {
+    if (localDriveDoc.transactions[rid] && localDriveDoc.transactions[rid].deletedAtMs && !activeTx.has(rid)) {
+      writes.push({ delete: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/transactions/' + rid });
+    }
+  }
+  const activeN = new Set();
+  for (const id of Object.keys(merged.notes || {})) {
+    const n = merged.notes[id];
+    if (!n || n.deletedAtMs) continue;
+    activeN.add(id);
+    const r = remoteNotes[id];
+    if (!r) {
+      writes.push({
+        update: {
+          name: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/notes/' + id,
+          fields: {
+            ownerId: strField(uid),
+            title: strField(String(n.title || 'Untitled Note').slice(0, 120)),
+            body: strField(String(n.body || '').slice(0, 5000)),
+            dateLabel: strField(String(n.updatedAt || 'Synced').slice(0, 60) || 'Synced')
+          }
+        },
+        updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
+      });
+    } else if (r.title !== n.title || r.body !== n.body) {
+      writes.push({
+        update: {
+          name: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/notes/' + id,
+          fields: {
+            title: strField(String(n.title || 'Untitled Note').slice(0, 120)),
+            body: strField(String(n.body || '').slice(0, 5000)),
+            dateLabel: strField(String(n.updatedAt || r.updatedAt || 'Synced').slice(0, 60) || 'Synced')
+          }
+        },
+        updateMask: { fieldPaths: ['title', 'body', 'dateLabel'] },
+        updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }]
+      });
+    }
+  }
+  for (const rid of Object.keys(remoteNotes)) {
+    if (localDriveDoc.notes[rid] && localDriveDoc.notes[rid].deletedAtMs && !activeN.has(rid)) {
+      writes.push({ delete: FIRESTORE_DOC_PREFIX + 'users/' + uid + '/notes/' + rid });
+    }
+  }
+
+  await commitWrites(writes);
+  localDriveDoc = Object.assign({}, merged, { syncRev: uBuilt.nextRev, updatedAtMs: uBuilt.nowMs });
+}
+
+async function syncFromCloud(forcePull, isNewSignup) {
   absorbPendingOpsIntoDriveDoc();
+  const phoneMode = isPhoneSession();
   if (!isOnline()) {
     driveSyncState = "offline";
-    $("cloudSyncMsg").textContent = driveDirty ? "Offline — pending changes will auto-sync to Drive" : "Offline — auto-syncs to Drive when online";
+    $("cloudSyncMsg").textContent = driveDirty ? "Offline — pending changes will auto-sync when online" : "Offline — auto-syncs when online";
     renderCloudUI();
+    return;
+  }
+  if (phoneMode) {
+    if (syncInFlight) { syncQueued = true; if (forcePull) syncQueuedForce = true; return; }
+    syncInFlight = true;
+    driveSyncState = "syncing";
+    lastAutoSyncAt = Date.now();
+    if (forcePull) { $("cloudError").textContent = ""; $("cloudSyncMsg").textContent = "Syncing with Cloud..."; }
+    renderCloudUI();
+    try {
+      await syncPhoneFirestore(forcePull, Boolean(isNewSignup));
+      saveLocalDriveDoc(localDriveDoc);
+      setDriveDirtyFlag(false);
+      pendingOps = [];
+      savePendingOps();
+      syncMeta.syncVersion = localDriveDoc.syncRev || 0;
+      saveSyncMeta();
+      saveDriveLastSyncMs(Date.now());
+      applyDriveDocToApp(localDriveDoc);
+      driveSyncState = "synced";
+      $("cloudSyncMsg").textContent = "Cloud synced (" + getNetLabel() + ")";
+      if (forcePull) notify("Synced with Cloud!");
+      renderCloudUI();
+    } catch (err) {
+      driveSyncState = "error";
+      $("cloudSyncMsg").textContent = "Cloud sync paused — will retry automatically";
+      if (forcePull) $("cloudError").textContent = String((err && err.message) || "Cloud sync failed.");
+      renderCloudUI();
+    } finally {
+      syncInFlight = false;
+      if (syncQueued) {
+        const nextForce = syncQueuedForce;
+        syncQueued = false; syncQueuedForce = false;
+        setTimeout(() => { syncFromCloud(nextForce); }, 250);
+      }
+    }
     return;
   }
   const token = getDriveAccessToken();
@@ -3027,15 +3464,18 @@ async function syncFromCloud(forcePull) {
   }
 }
 
-async function pushProfileToCloud(name, contact) {
+async function pushProfileToCloud(name, contact, photo) {
+  const rawPhoto = String(photo || "").trim();
+  const okPhoto = rawPhoto && rawPhoto.length <= 100000 && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawPhoto) ? rawPhoto : "";
   localDriveDoc.profile = {
     name: String(name || "").trim().slice(0, 80),
     contact: String(contact || "").trim().slice(0, 120),
+    photo: okPhoto,
     updatedMs: Date.now(), deviceId
   };
   saveLocalDriveDoc(localDriveDoc);
   setDriveDirtyFlag(true);
-  if (authSession && isOnline() && getDriveAccessToken()) { await syncFromCloud(false); }
+  if (authSession && isOnline() && canCloudSyncNow()) { await syncFromCloud(false); }
 }
 
 async function pushPinToCloud(pinCfg) {
@@ -3043,7 +3483,7 @@ async function pushPinToCloud(pinCfg) {
   localDriveDoc.pinLock = Object.assign({}, existing, normalizePin(pinCfg), { updatedMs: Date.now(), deviceId });
   saveLocalDriveDoc(localDriveDoc);
   setDriveDirtyFlag(true);
-  if (authSession && isOnline() && getDriveAccessToken()) { await syncFromCloud(false); }
+  if (authSession && isOnline() && canCloudSyncNow()) { await syncFromCloud(false); }
 }
 
 async function pushQaToCloud(question, answerHash, answerSalt) {
@@ -3056,7 +3496,7 @@ async function pushQaToCloud(question, answerHash, answerSalt) {
   });
   saveLocalDriveDoc(localDriveDoc);
   setDriveDirtyFlag(true);
-  if (authSession && isOnline() && getDriveAccessToken()) { await syncFromCloud(false); }
+  if (authSession && isOnline() && canCloudSyncNow()) { await syncFromCloud(false); }
 }
 
 // --- Backup & Android bridge hooks ---
@@ -3120,11 +3560,37 @@ window.onAndroidBack = function() {
   return false;
 };
 
+function compressAvatarFromImage(img) {
+  const encode = (size, q) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+    const side = Math.min(img.width, img.height);
+    ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+    return canvas.toDataURL('image/jpeg', q);
+  };
+  let out = encode(160, 0.72);
+  if (out.length > 85000) out = encode(128, 0.6);
+  if (out.length > 98000) out = encode(96, 0.55);
+  return out;
+}
+
 window.onProfilePhotoSelected = function(dataUrl) {
   const safe = safePhoto(dataUrl);
   if (!safe) { notify('Could not load image.'); return; }
-  draftPhoto = safe;
-  updateProfilePreviewAvatar();
+  if (safe.length <= 85000 && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(safe)) {
+    draftPhoto = safe;
+    updateProfilePreviewAvatar();
+    return;
+  }
+  const img = new Image();
+  img.onload = () => {
+    draftPhoto = compressAvatarFromImage(img) || safe;
+    updateProfilePreviewAvatar();
+  };
+  img.onerror = () => { draftPhoto = safe; updateProfilePreviewAvatar(); };
+  img.src = safe;
 };
 
 function requestProfilePhoto() {
@@ -3163,7 +3629,10 @@ function openProfileModal() {
   const p = normalizeProfile(data.profile);
   $('menuOverlay').classList.add('hidden');
   $('profileName').value = p.name;
-  $('profileContact').value = p.contact;
+  const activeAcct = authSession && authSession.uid
+    ? (isPhoneSession() ? formatPhoneLabel(authSession.email) : (authSession.email || ''))
+    : '';
+  $('profileContact').value = activeAcct || p.contact;
   $('authError').textContent = '';
   $('cloudError').textContent = '';
   draftPhoto = p.photo || '';
@@ -3189,13 +3658,7 @@ $('profilePhotoFile').onchange = e => {
   reader.onload = () => {
     const img = new Image();
     img.onload = () => {
-      const size = 256, canvas = document.createElement('canvas');
-      canvas.width = size; canvas.height = size;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      const side = Math.min(img.width, img.height);
-      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
-      draftPhoto = canvas.toDataURL('image/jpeg', 0.82);
+      draftPhoto = compressAvatarFromImage(img);
       updateProfilePreviewAvatar();
     };
     img.src = String(reader.result || '');
@@ -3207,13 +3670,19 @@ $('closeProfile').onclick = () => $('profileOverlay').classList.add('hidden');
 $('profileOverlay').onclick = e => { if (e.target === $('profileOverlay')) $('profileOverlay').classList.add('hidden'); };
 $('profileName').oninput = updateProfilePreviewAvatar;
 $('saveProfile').onclick = async () => {
-  data.profile = normalizeProfile({ name: $('profileName').value, contact: $('profileContact').value, photo: draftPhoto });
+  const activeAcct = authSession && authSession.uid
+    ? (isPhoneSession() ? formatPhoneLabel(authSession.email) : (authSession.email || ''))
+    : '';
+  const safePhotoOut = draftPhoto && draftPhoto.length <= 100000 ? draftPhoto : '';
+  data.profile = normalizeProfile({
+    name: $('profileName').value,
+    contact: activeAcct || $('profileContact').value,
+    photo: safePhotoOut
+  });
   persist();
-  if (authSession && authSession.emailVerified) {
-    try { await pushProfileToCloud(data.profile.name, data.profile.contact); } catch (e) {}
-  }
   $('profileOverlay').classList.add('hidden');
-  notify('Profile saved.');
+  notify(canCloudSyncNow() && isOnline() ? 'Profile saved & syncing...' : 'Profile saved.');
+  try { await pushProfileToCloud(data.profile.name, data.profile.contact, safePhotoOut); } catch (e) {}
 };
 
 function formatAuthError(err) {
@@ -3303,6 +3772,76 @@ function showAuthInfo(msg) {
   el.textContent = msg || '';
   el.style.display = msg ? 'block' : 'none';
 }
+
+async function handleAndroidPhonePinAuth(mode) {
+  $('authError').textContent = '';
+  showAuthInfo('');
+  if (!isOnline()) { $('authError').textContent = 'Connect to Wi-Fi or Mobile Data first.'; return; }
+  const digits = normalizePhoneDigits($('phoneLoginInput').value);
+  if (!/^[0-9]{7,15}$/.test(digits)) { $('authError').textContent = 'Enter a valid phone number (7–15 digits).'; return; }
+  const cleanPin = String($('phonePinInput').value || '').replace(/\D+/g, '');
+  if (!/^[0-9]{4,6}$/.test(cleanPin)) { $('authError').textContent = 'Enter a 4–6 digit numeric PIN.'; return; }
+  const loginBtn = $('phoneLoginBtn');
+  const signUpBtn = $('phoneSignUpBtn');
+  if (loginBtn) loginBtn.disabled = true;
+  if (signUpBtn) signUpBtn.disabled = true;
+  try {
+    const email = 'p' + digits + '@moneytracker.local';
+    const derivedPass = await derivePhonePassword(digits, cleanPin);
+    const salt = generateSaltHex();
+    const pHash = await hashPin(cleanPin, salt);
+    const samePin = { pinEnabled: true, pinHash: pHash, pinSalt: salt, pinLength: cleanPin.length, pinQuestion: '', pinAnswerHash: '', pinAnswerSalt: '' };
+
+    // Default: same account PIN locks BOTH App opening & Balance/Transaction edits
+    pinScope = { lockApp: true, lockBalance: true };
+    savePinScope();
+
+    await authRequest(mode === 'signup' ? 'signUp' : 'signInWithPassword', email, derivedPass);
+
+    if (mode === 'signup') {
+      const curPhoto = safePhoto(data.profile && data.profile.photo);
+      const okPhoto = curPhoto && curPhoto.length <= 100000 ? curPhoto : '';
+      data.profile = Object.assign({}, normalizeProfile(data.profile), { contact: digits, photo: okPhoto });
+      data.pinLock = samePin;
+      persist();
+      localDriveDoc.profile = { name: data.profile.name || '', contact: digits, photo: okPhoto, updatedMs: Date.now(), deviceId };
+      localDriveDoc.pinLock = Object.assign({}, normalizePin(samePin), { updatedMs: Date.now(), deviceId });
+      saveLocalDriveDoc(localDriveDoc);
+      setDriveDirtyFlag(true);
+    } else {
+      localDriveDoc = createEmptyDriveDoc();
+      saveLocalDriveDoc(localDriveDoc);
+      setDriveDirtyFlag(false);
+      pendingOps = [];
+      savePendingOps();
+      data.profile = { name: '', contact: digits, photo: '' };
+      data.pinLock = samePin;
+      persist();
+    }
+    unlockedThisSession = true;
+    $('phonePinInput').value = '';
+    renderCloudUI();
+    renderPinUI();
+    await syncFromCloud(true, mode === 'signup');
+    if (!$('cloudError').textContent) {
+      notify(mode === 'signup' ? 'Account created! Same PIN locks app & edits.' : 'Logged in! All data, name & photo synced.');
+    }
+  } catch (err) {
+    const raw = String((err && err.message) || '');
+    if (raw.includes('EMAIL_EXISTS')) $('authError').textContent = 'This phone number already has an account. Tap "Login".';
+    else if (raw.includes('OPERATION_NOT_ALLOWED')) $('authError').textContent = 'Enable Email/Password sign-in once in Firebase Console → Authentication → Sign-in method.';
+    else if (raw.includes('INVALID_LOGIN_CREDENTIALS') || raw.includes('INVALID_PASSWORD') || raw.includes('EMAIL_NOT_FOUND')) $('authError').textContent = 'Wrong phone number or PIN. Check digits or tap "Create Account".';
+    else $('authError').textContent = formatAuthError(err);
+  } finally {
+    if (loginBtn) loginBtn.disabled = false;
+    if (signUpBtn) signUpBtn.disabled = false;
+  }
+}
+if ($('phoneLoginBtn')) $('phoneLoginBtn').onclick = () => handleAndroidPhonePinAuth('login');
+if ($('phoneSignUpBtn')) $('phoneSignUpBtn').onclick = () => handleAndroidPhonePinAuth('signup');
+if ($('phonePinInput')) $('phonePinInput').addEventListener('input', () => {
+  $('phonePinInput').value = String($('phonePinInput').value || '').replace(/\D+/g, '').slice(0, 6);
+});
 
 $('authSignInBtn').onclick = async () => {
   const email = $('authEmail').value.trim(), pass = $('authPassword').value;
@@ -4228,7 +4767,7 @@ window.onNetworkChanged = function(online, type) {
   renderCloudUI();
   if (!wasOnline || driveDirty || pendingOps.length > 0) {
     if (authSession) {
-      if (getDriveAccessToken()) syncFromCloud(false);
+      if (canCloudSyncNow()) syncFromCloud(false);
       else trySilentDriveAuth();
     }
   }
@@ -4238,7 +4777,7 @@ window.addEventListener('online', () => {
   refreshNativeNetwork();
   renderCloudUI();
   if (isOnline() && authSession) {
-    if (getDriveAccessToken()) syncFromCloud(false);
+    if (canCloudSyncNow()) syncFromCloud(false);
     else trySilentDriveAuth();
   }
 });

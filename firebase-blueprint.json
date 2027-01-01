@@ -24,6 +24,12 @@
           "minLength": 0,
           "maxLength": 120
         },
+        "photoData": {
+          "type": "string",
+          "description": "Optional small compressed profile avatar data URL (JPEG/PNG/WebP base64, synced across phones).",
+          "minLength": 0,
+          "maxLength": 100000
+        },
         "balance": {
           "type": "number",
           "description": "Current available balance in Bangladeshi Taka."

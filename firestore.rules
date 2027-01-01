@@ -27,7 +27,19 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    // Equal full permissions for every phone signed in with the same Gmail account (same UID)
+    // Free Phone Number + PIN login accounts (synthetic email derived deterministically from normalized digits)
+    function isPhoneAuthUser() {
+      return isSignedIn()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower().matches('^p[0-9]{7,15}@moneytracker\\.local$');
+    }
+
+    function canAccessWrite() {
+      return isVerified() || isPhoneAuthUser();
+    }
+
+    // Equal full permissions for every phone signed in with the same account (same UID)
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -86,6 +98,14 @@ service cloud.firestore {
               && data.customCategories[0].size() <= 40)));
     }
 
+    function isValidOptionalPhotoData(data) {
+      return !('photoData' in data)
+        || (data.photoData is string
+          && data.photoData.size() <= 100000
+          && (data.photoData.size() == 0
+            || data.photoData.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')));
+    }
+
     function isValidUserAccount(data, userId) {
       return data.keys().hasAll([
           'ownerId',
@@ -121,6 +141,7 @@ service cloud.firestore {
           'lastTxDeviceId',
           'lastTxClientMs',
           'customCategories',
+          'photoData',
           'createdAt',
           'updatedAt'
         ])
@@ -135,6 +156,7 @@ service cloud.firestore {
         && isValidOptionalPinMeta(data)
         && isValidOptionalSessionAndSync(data)
         && isValidOptionalCustomCategories(data)
+        && isValidOptionalPhotoData(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -192,12 +214,12 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Private User Account document (equal full permissions across all phones signed in with same Gmail, plus verified app admin)
+    // Private User Account document (equal full permissions across all phones signed in with same account, plus verified app admin)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
 
-      allow create: if isVerified()
+      allow create: if canAccessWrite()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserAccount(incoming(), userId)
@@ -205,7 +227,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerified()
+      allow update: if canAccessWrite()
         && isValidId(userId)
         && (isOwner(userId) || isAdmin())
         && isValidUserAccount(incoming(), userId)
@@ -219,12 +241,16 @@ service cloud.firestore {
             || incoming().diff(existing()).affectedKeys().hasOnly(['activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'activeDeviceId', 'activeDeviceLabel', 'activeSessionAt', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'photoData', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['photoData', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['customCategories', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'income', 'spent', 'name', 'contact', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'photoData', 'balance', 'income', 'spent', 'customCategories', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'photoData', 'balance', 'income', 'spent', 'customCategories', 'pinEnabled', 'pinHash', 'pinSalt', 'pinLength', 'pinQuestion', 'pinAnswerHash', 'pinAnswerSalt', 'syncVersion', 'lastTxDeviceId', 'lastTxClientMs', 'updatedAt'])
           ))
           || (isAdmin() && (
             incoming().diff(existing()).affectedKeys().hasOnly(['name', 'contact', 'balance', 'income', 'spent', 'updatedAt'])
@@ -247,7 +273,7 @@ service cloud.firestore {
         allow list: if isSignedIn()
           && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin());
 
-        allow create: if isVerified()
+        allow create: if canAccessWrite()
           && isValidId(userId)
           && isValidId(transactionId)
           && (isOwner(userId) || isAdmin())
@@ -255,7 +281,7 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/users/$(userId));
 
-        allow update: if isVerified()
+        allow update: if canAccessWrite()
           && isValidId(userId)
           && isValidId(transactionId)
           && (isOwner(userId) || isAdmin())
@@ -266,14 +292,14 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'category', 'note', 'dateLabel'])
           && existsAfter(/databases/$(database)/documents/users/$(userId));
 
-        allow delete: if isVerified()
+        allow delete: if canAccessWrite()
           && isValidId(userId)
           && isValidId(transactionId)
           && (isOwner(userId) || isAdmin())
           && existsAfter(/databases/$(database)/documents/users/$(userId));
       }
 
-      // Notes subcollection (Master Gate, synced equally across all phones of the same Gmail account)
+      // Notes subcollection (Master Gate, synced equally across all phones of the same account)
       match /notes/{noteId} {
         allow get: if isSignedIn()
           && isValidId(userId)
@@ -283,7 +309,7 @@ service cloud.firestore {
         allow list: if isSignedIn()
           && ((isOwner(userId) && resource.data.ownerId == request.auth.uid) || isAdmin());
 
-        allow create: if isVerified()
+        allow create: if canAccessWrite()
           && isValidId(userId)
           && isValidId(noteId)
           && (isOwner(userId) || isAdmin())
@@ -291,7 +317,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && existsAfter(/databases/$(database)/documents/users/$(userId));
 
-        allow update: if isVerified()
+        allow update: if canAccessWrite()
           && isValidId(userId)
           && isValidId(noteId)
           && (isOwner(userId) || isAdmin())
@@ -301,7 +327,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'dateLabel', 'updatedAt'])
           && existsAfter(/databases/$(database)/documents/users/$(userId));
 
-        allow delete: if isVerified()
+        allow delete: if canAccessWrite()
           && isValidId(userId)
           && isValidId(noteId)
           && (isOwner(userId) || isAdmin())

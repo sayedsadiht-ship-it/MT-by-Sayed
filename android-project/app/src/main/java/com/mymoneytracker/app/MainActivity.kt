@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
@@ -44,6 +45,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import androidx.activity.result.IntentSenderRequest
 import android.app.Activity
@@ -55,6 +57,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class MainActivity : AppCompatActivity() {
 
@@ -500,10 +503,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestGoogleDriveAuth(silent: Boolean = false, accountEmail: String? = null) {
+    @Suppress("DEPRECATION")
+    private fun getAppSha1(): String {
+        return try {
+            val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val signers = info.signingInfo
+                if (signers?.hasMultipleSigners() == true) {
+                    signers.apkContentsSigners?.firstOrNull()?.toByteArray()
+                } else {
+                    signers?.signingCertificateHistory?.firstOrNull()?.toByteArray()
+                }
+            } else {
+                val info = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+                info.signatures?.firstOrNull()?.toByteArray()
+            } ?: return "unavailable"
+            val md = MessageDigest.getInstance("SHA-1")
+            md.digest(sigBytes).joinToString(":") { "%02X".format(it) }
+        } catch (_: Exception) {
+            "unavailable"
+        }
+    }
+
+    private fun formatDriveAuthError(e: Exception): String {
+        val raw = e.message.orEmpty()
+        val code = if (e is ApiException) e.statusCode else -1
+        val lower = raw.lowercase()
+        val needsSha = code == 10 ||
+            lower.contains("developer_error") ||
+            lower.contains("permission_denied") ||
+            lower.contains("permission denied") ||
+            lower.contains("access_denied") ||
+            lower.contains("16:")
+        return if (needsSha) {
+            val sha1 = getAppSha1()
+            "Google Drive Permission Denied (code $code). Add this APK SHA-1 in Google Cloud Console (Android OAuth client for $packageName) & add your Gmail as a Test User: $sha1"
+        } else {
+            raw.ifBlank { "Google Drive authorization failed. Check SHA-1 & OAuth consent." }
+        }
+    }
+
+    private fun requestGoogleDriveAuth(
+        silent: Boolean = false,
+        accountEmail: String? = null,
+        allowFallbackNoAccount: Boolean = true
+    ) {
         try {
-            val targetEmail = accountEmail?.trim()?.takeIf { it.contains("@") }
-                ?: signedInGoogleEmail?.trim()?.takeIf { it.contains("@") }
+            val targetEmail = if (allowFallbackNoAccount) {
+                accountEmail?.trim()?.takeIf { it.contains("@") }
+                    ?: signedInGoogleEmail?.trim()?.takeIf { it.contains("@") }
+            } else {
+                null
+            }
             val reqBuilder = AuthorizationRequest.builder()
                 .setRequestedScopes(listOf(Scope(driveScope)))
             if (targetEmail != null) {
@@ -521,7 +572,7 @@ class MainActivity : AppCompatActivity() {
                                 val senderReq = IntentSenderRequest.Builder(pendingIntent.intentSender).build()
                                 driveAuthLauncher.launch(senderReq)
                             } catch (e: Exception) {
-                                notifyDriveError(e.message ?: "Could not open Google Drive consent screen.")
+                                notifyDriveError(formatDriveAuthError(e))
                             }
                         } else {
                             notifyDriveError("Google Drive authorization intent missing.")
@@ -537,13 +588,27 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 .addOnFailureListener { e ->
-                    if (!silent) {
-                        notifyDriveError(e.message ?: "Google Drive authorization failed. Check SHA-1 & OAuth consent.")
+                    // If binding to a specific email failed interactively, retry once without setAccount
+                    // so Google Play Services can let the user pick the authorized account directly.
+                    if (!silent && targetEmail != null && allowFallbackNoAccount) {
+                        requestGoogleDriveAuth(
+                            silent = false,
+                            accountEmail = null,
+                            allowFallbackNoAccount = false
+                        )
+                    } else if (!silent) {
+                        notifyDriveError(formatDriveAuthError(e))
                     }
                 }
         } catch (e: Exception) {
-            if (!silent) {
-                notifyDriveError(e.message ?: "Google Drive authorization unavailable.")
+            if (!silent && allowFallbackNoAccount) {
+                requestGoogleDriveAuth(
+                    silent = false,
+                    accountEmail = null,
+                    allowFallbackNoAccount = false
+                )
+            } else if (!silent) {
+                notifyDriveError(formatDriveAuthError(e))
             }
         }
     }

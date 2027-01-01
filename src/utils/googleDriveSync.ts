@@ -88,6 +88,7 @@ export interface SyncCategoryRecord {
 export interface SyncProfileRecord {
   name: string;
   contact: string;
+  photo?: string;
   updatedMs: number;
   deviceId: string;
 }
@@ -198,7 +199,7 @@ export function createEmptySyncDocument(deviceId: string): DriveSyncDocument {
     transactions: {},
     notes: {},
     categories: {},
-    profile: { name: '', contact: '', updatedMs: 0, deviceId },
+    profile: { name: '', contact: '', photo: '', updatedMs: 0, deviceId },
     pinLock: { ...EMPTY_PIN_CONFIG, updatedMs: 0, deviceId },
   };
 }
@@ -309,6 +310,13 @@ export function sanitizeSyncDocument(raw: unknown, fallbackDeviceId: string): Dr
     profile: {
       name: safeStr(profileRaw.name, 80).trim(),
       contact: safeStr(profileRaw.contact, 120).trim(),
+      photo:
+        typeof profileRaw.photo === 'string' &&
+        profileRaw.photo.length <= 100000 &&
+        (profileRaw.photo === '' ||
+          /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(profileRaw.photo))
+          ? profileRaw.photo
+          : '',
       updatedMs: safeMs(profileRaw.updatedMs, 0),
       deviceId: safeStr(profileRaw.deviceId, 80),
     },
@@ -401,7 +409,7 @@ export function mergeSyncDocuments(
     else if (l) categories[key] = { ...l };
   }
 
-  // Profile (name & contact only; photo stays strictly local on device)
+  // Profile (name, contact & compressed photo synced across all phones)
   const profile =
     remoteDoc.profile.updatedMs > localDoc.profile.updatedMs
       ? { ...remoteDoc.profile }

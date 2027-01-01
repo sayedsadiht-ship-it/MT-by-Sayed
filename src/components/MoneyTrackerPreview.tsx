@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithPopup,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User as FirebaseUser,
@@ -32,7 +34,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { auth, db, googleProvider } from '../firebase';
 import {
   clearDriveAccessToken,
   computeTotalsFromSyncDoc,
@@ -51,6 +53,15 @@ import {
   type DriveSyncDocument,
   type SyncTxRecord,
 } from '../utils/googleDriveSync';
+import {
+  derivePhoneAuthPassword,
+  formatPhoneLabel,
+  isPhoneAuthEmail,
+  isValidPhoneDigits,
+  normalizePhoneDigits,
+  phoneToAuthEmail,
+  syncPhoneAccountWithFirestore,
+} from '../utils/phonePinSync';
 import { ADMIN_EMAIL, AdminPanelModal } from './AdminPanelModal';
 import { CalculatorModal } from './CalculatorModal';
 import { NotesModal, type NoteItem } from './NotesModal';
@@ -502,13 +513,13 @@ function readPinScope(): PinScope {
       const parsed = JSON.parse(raw);
       return {
         lockApp: parsed?.lockApp !== false,
-        lockBalance: Boolean(parsed?.lockBalance),
+        lockBalance: parsed?.lockBalance !== false,
       };
     }
   } catch {
     // Ignore storage read errors
   }
-  return { lockApp: true, lockBalance: false };
+  return { lockApp: true, lockBalance: true };
 }
 
 function savePinScope(scope: PinScope) {
@@ -823,20 +834,26 @@ function resizeImageToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid image'));
       img.onload = () => {
-        const size = 256;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
+        const encode = (size: number, q: number) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return '';
+          const side = Math.min(img.width, img.height);
+          const sx = (img.width - side) / 2;
+          const sy = (img.height - side) / 2;
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          return canvas.toDataURL('image/jpeg', q);
+        };
+        let url = encode(160, 0.72);
+        if (!url) {
           reject(new Error('Canvas unavailable'));
           return;
         }
-        const side = Math.min(img.width, img.height);
-        const sx = (img.width - side) / 2;
-        const sy = (img.height - side) / 2;
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        if (url.length > 85000) url = encode(128, 0.6);
+        if (url.length > 98000) url = encode(96, 0.55);
+        resolve(url);
       };
       img.src = String(reader.result || '');
     };
@@ -1067,6 +1084,8 @@ export function MoneyTrackerPreview() {
   const [resetDriveBusy, setResetDriveBusy] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [accountError, setAccountError] = useState('');
+  const [phoneLoginInput, setPhoneLoginInput] = useState('');
+  const [phonePinInput, setPhonePinInput] = useState('');
   const [savingTx, setSavingTx] = useState(false);
   const [online, setOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
@@ -1122,7 +1141,22 @@ export function MoneyTrackerPreview() {
       createdAtMs: t.createdAtMs,
     }));
 
-    const localPhoto = dataRef.current.profile?.photo || readLocalPhoto();
+    const activeUser = userRef.current;
+    const activeAccountInfo = activeUser
+      ? isPhoneAuthEmail(activeUser.email)
+        ? formatPhoneLabel(activeUser.email)
+        : activeUser.email || ''
+      : '';
+    const hasRemoteProfile = (merged.profile.updatedMs || 0) > 0;
+    const syncedPhoto = hasRemoteProfile
+      ? merged.profile.photo || ''
+      : merged.profile.photo || dataRef.current.profile?.photo || readLocalPhoto();
+    const syncedName = hasRemoteProfile
+      ? merged.profile.name || ''
+      : merged.profile.name || dataRef.current.profile?.name || '';
+    const syncedContact =
+      merged.profile.contact || activeAccountInfo || dataRef.current.profile?.contact || '';
+    saveLocalPhoto(syncedPhoto);
     const nextPin = normalizePinConfig(merged.pinLock);
     const nextData: TrackerData = {
       balance: totals.balance,
@@ -1130,9 +1164,9 @@ export function MoneyTrackerPreview() {
       spent: totals.spent,
       history,
       profile: {
-        name: merged.profile.name || dataRef.current.profile?.name || '',
-        contact: merged.profile.contact || dataRef.current.profile?.contact || '',
-        photo: localPhoto,
+        name: syncedName,
+        contact: syncedContact,
+        photo: syncedPhoto,
       },
       pinLock: nextPin,
     };
@@ -1191,11 +1225,11 @@ export function MoneyTrackerPreview() {
     driveDirtyRef.current = true;
     saveDriveDirty(true);
 
-    if (triggerSync && userRef.current && onlineRef.current && getDriveAccessToken()) {
+    if (triggerSync && userRef.current && onlineRef.current && canCloudSync(userRef.current)) {
       void flushPendingQueue(false);
     } else if (userRef.current && !onlineRef.current) {
       setSyncState('offline');
-    } else if (userRef.current && !getDriveAccessToken()) {
+    } else if (userRef.current && !canCloudSync(userRef.current)) {
       setDriveConnected(false);
       setSyncState('needs_reconnect');
     }
@@ -1415,14 +1449,14 @@ export function MoneyTrackerPreview() {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         runLocalRolloverPrune();
-        if (userRef.current && onlineRef.current && getDriveAccessToken()) {
+        if (userRef.current && onlineRef.current && canCloudSync(userRef.current)) {
           void flushPendingQueue(false);
         }
       }
     };
     const handleFocus = () => {
       runLocalRolloverPrune();
-      if (userRef.current && onlineRef.current && getDriveAccessToken()) {
+      if (userRef.current && onlineRef.current && canCloudSync(userRef.current)) {
         void flushPendingQueue(false);
       }
     };
@@ -1431,11 +1465,11 @@ export function MoneyTrackerPreview() {
         document.visibilityState === 'visible' &&
         userRef.current &&
         onlineRef.current &&
-        getDriveAccessToken()
+        canCloudSync(userRef.current)
       ) {
         void flushPendingQueue(false);
       }
-    }, 30_000);
+    }, 20_000);
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
@@ -1462,7 +1496,7 @@ export function MoneyTrackerPreview() {
       onlineRef.current = true;
       setNetLabel(readNetLabel());
       if (userRef.current) {
-        if (getDriveAccessToken()) void flushPendingQueue(false);
+        if (canCloudSync(userRef.current)) void flushPendingQueue(false);
         else setSyncState('needs_reconnect');
       }
     };
@@ -1482,7 +1516,7 @@ export function MoneyTrackerPreview() {
       onlineRef.current = nowOnline;
       setNetLabel(readNetLabel());
       if (nowOnline && userRef.current) {
-        if (getDriveAccessToken()) void flushPendingQueue(false);
+        if (canCloudSync(userRef.current)) void flushPendingQueue(false);
         else setSyncState('needs_reconnect');
       }
     };
@@ -1508,10 +1542,11 @@ export function MoneyTrackerPreview() {
         setSyncState('offline');
         unlockedUidRef.current = null;
       } else {
-        const hasToken = Boolean(getDriveAccessToken());
-        setDriveConnected(hasToken);
+        const isPhone = isPhoneAuthEmail(currentUser.email);
+        const ready = isPhone || Boolean(getDriveAccessToken());
+        setDriveConnected(ready);
         if (!onlineRef.current) setSyncState('offline');
-        else if (!hasToken) setSyncState('needs_reconnect');
+        else if (!ready) setSyncState('needs_reconnect');
         else void flushPendingQueue(false);
       }
     });
@@ -1531,7 +1566,7 @@ export function MoneyTrackerPreview() {
         pinLock: normalizePinConfig(next.pinLock),
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(cachePayload));
-      if (localPhoto) saveLocalPhoto(localPhoto);
+      saveLocalPhoto(localPhoto);
     } catch {
       // Ignore storage quota issues
     }
@@ -1571,16 +1606,73 @@ export function MoneyTrackerPreview() {
     });
   }
 
-  async function flushPendingQueue(manualTrigger = false) {
+  function canCloudSync(u: FirebaseUser | null | undefined): boolean {
+    if (!u) return false;
+    return isPhoneAuthEmail(u.email) || Boolean(getDriveAccessToken());
+  }
+
+  async function flushPendingQueue(manualTrigger = false, isNewSignup = false) {
     const currentUser = userRef.current;
     if (!currentUser) return;
+    const isPhone = isPhoneAuthEmail(currentUser.email);
     if (!onlineRef.current) {
       setSyncState('offline');
       if (manualTrigger) {
-        setNotice('You are offline — changes will auto-sync to Google Drive when online.');
+        setNotice('You are offline — changes will auto-sync when online.');
       }
       return;
     }
+
+    if (isPhone) {
+      if (flushInFlightRef.current) {
+        syncQueuedRef.current = true;
+        return;
+      }
+      flushInFlightRef.current = true;
+      syncQueuedRef.current = false;
+      setSyncState('syncing');
+      setAccountError('');
+      try {
+        const result = await syncPhoneAccountWithFirestore({
+          db,
+          uid: currentUser.uid,
+          localDoc: driveDocRef.current,
+          deviceId: deviceIdRef.current,
+          dirty: driveDirtyRef.current || pendingOpsRef.current.length > 0,
+          isNewSignup,
+        });
+        driveDocRef.current = result.mergedDoc;
+        saveLocalDriveDoc(result.mergedDoc);
+        driveDirtyRef.current = false;
+        saveDriveDirty(false);
+        updateSyncVersion(result.mergedDoc.syncRev);
+        updatePendingQueue([]);
+
+        const nowMs = Date.now();
+        setDriveLastSyncMs(nowMs);
+        saveDriveLastSyncMs(nowMs);
+        applyDriveDocToUi(result.mergedDoc);
+        setDriveConnected(true);
+        setSyncState(onlineRef.current ? 'synced' : 'offline');
+        if (manualTrigger) {
+          setNotice(result.uploaded ? 'Synced to cloud!' : 'All data is up to date.');
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        setSyncState(onlineRef.current ? 'error' : 'offline');
+        if (manualTrigger) {
+          setAccountError(msg || 'Cloud sync paused — will retry automatically.');
+        }
+      } finally {
+        flushInFlightRef.current = false;
+        if (syncQueuedRef.current && onlineRef.current && canCloudSync(userRef.current)) {
+          syncQueuedRef.current = false;
+          window.setTimeout(() => void flushPendingQueue(false), 250);
+        }
+      }
+      return;
+    }
+
     const token = getDriveAccessToken();
     if (!token) {
       setDriveConnected(false);
@@ -1659,10 +1751,147 @@ export function MoneyTrackerPreview() {
       }
     } finally {
       flushInFlightRef.current = false;
-      if (syncQueuedRef.current && onlineRef.current && getDriveAccessToken()) {
+      if (syncQueuedRef.current && onlineRef.current && canCloudSync(userRef.current)) {
         syncQueuedRef.current = false;
         window.setTimeout(() => void flushPendingQueue(false), 250);
       }
+    }
+  }
+
+  async function handlePhonePinAuth(mode: 'login' | 'signup') {
+    setAccountError('');
+    if (!onlineRef.current) {
+      setAccountError('Connect to Wi-Fi or Mobile Data first.');
+      return;
+    }
+    const digits = normalizePhoneDigits(phoneLoginInput);
+    if (!isValidPhoneDigits(digits)) {
+      setAccountError('Enter a valid phone number (7–15 digits).');
+      return;
+    }
+    const cleanPin = phonePinInput.replace(/\D+/g, '');
+    if (!isValidPinFormat(cleanPin)) {
+      setAccountError('Enter a 4–6 digit numeric PIN.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const synthEmail = phoneToAuthEmail(digits);
+      const derivedPass = await derivePhoneAuthPassword(digits, cleanPin);
+
+      // Build matching local salted SHA-256 PIN lock so the SAME PIN unlocks edits/deletes
+      const salt = generateSaltHex();
+      const pinHash = await hashPin(cleanPin, salt);
+      const samePinCfg: PinConfig = {
+        ...EMPTY_PIN_CONFIG,
+        pinEnabled: true,
+        pinHash,
+        pinSalt: salt,
+        pinLength: cleanPin.length,
+      };
+
+      // Default: use the exact same account PIN for App Lock + Balance/Transaction Edit Lock
+      updatePinScope({ lockApp: true, lockBalance: true });
+
+      let signedInUser: FirebaseUser;
+      if (mode === 'signup') {
+        const cred = await createUserWithEmailAndPassword(auth, synthEmail, derivedPass);
+        signedInUser = cred.user;
+        await signedInUser.getIdToken(true);
+        const existingPhoto = dataRef.current.profile?.photo || readLocalPhoto();
+        const nextProfile = {
+          name: dataRef.current.profile?.name || '',
+          contact: digits,
+          photo: existingPhoto,
+        };
+        const nextPin = samePinCfg;
+        const nextLocal: TrackerData = {
+          ...dataRef.current,
+          profile: nextProfile,
+          pinLock: nextPin,
+        };
+        dataRef.current = nextLocal;
+        setData(nextLocal);
+        writeLocalCache(nextLocal);
+        const docSnap = { ...driveDocRef.current };
+        docSnap.profile = {
+          name: nextProfile.name,
+          contact: nextProfile.contact,
+          photo: nextProfile.photo,
+          updatedMs: Date.now(),
+          deviceId: deviceIdRef.current,
+        };
+        docSnap.pinLock = {
+          pinEnabled: nextPin.pinEnabled,
+          pinHash: nextPin.pinHash,
+          pinSalt: nextPin.pinSalt,
+          pinLength: nextPin.pinLength ?? 0,
+          pinQuestion: nextPin.pinQuestion ?? '',
+          pinAnswerHash: nextPin.pinAnswerHash ?? '',
+          pinAnswerSalt: nextPin.pinAnswerSalt ?? '',
+          updatedMs: Date.now(),
+          deviceId: deviceIdRef.current,
+        };
+        driveDocRef.current = docSnap;
+        saveLocalDriveDoc(docSnap);
+        driveDirtyRef.current = true;
+        saveDriveDirty(true);
+      } else {
+        const cred = await signInWithEmailAndPassword(auth, synthEmail, derivedPass);
+        signedInUser = cred.user;
+        await signedInUser.getIdToken(true);
+        // Fresh phone login: pull remote profile, photo, name, PIN, balance & history first!
+        driveDocRef.current = createEmptySyncDocument(deviceIdRef.current);
+        saveLocalDriveDoc(driveDocRef.current);
+        driveDirtyRef.current = false;
+        saveDriveDirty(false);
+        updatePendingQueue([]);
+        const nextLocal: TrackerData = {
+          ...dataRef.current,
+          profile: {
+            name: '',
+            contact: digits,
+            photo: '',
+          },
+          pinLock: samePinCfg,
+        };
+        saveLocalPhoto('');
+        dataRef.current = nextLocal;
+        setData(nextLocal);
+        writeLocalCache(nextLocal);
+      }
+
+      userRef.current = signedInUser;
+      setUser(signedInUser);
+      setDriveConnected(true);
+      setPhonePinInput('');
+      setProfileContact(digits);
+      unlockedUidRef.current = signedInUser.uid;
+      await flushPendingQueue(true, mode === 'signup');
+      setNotice(
+        mode === 'signup'
+          ? 'Account created! Same PIN locks app & edits.'
+          : 'Logged in! All data, name & photo synced.'
+      );
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code || '';
+      if (code === 'auth/email-already-in-use') {
+        setAccountError('This phone number already has an account. Tap "Login".');
+      } else if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        setAccountError('Wrong phone number or PIN. Check digits or tap "Create Account".');
+      } else if (code === 'auth/operation-not-allowed') {
+        setAccountError('Enable Email/Password sign-in once in Firebase Console → Authentication → Sign-in method.');
+      } else if (code === 'auth/too-many-requests') {
+        setAccountError('Too many attempts. Please wait a minute and try again.');
+      } else {
+        setAccountError('Could not connect. Check internet and try again.');
+      }
+    } finally {
+      setAuthBusy(false);
     }
   }
 
@@ -1899,7 +2128,7 @@ export function MoneyTrackerPreview() {
         deviceId: deviceIdRef.current,
       };
       updatePendingQueue([...pendingOpsRef.current, op]);
-      if (onlineRef.current && getDriveAccessToken()) {
+      if (onlineRef.current && canCloudSync(userRef.current)) {
         setSavingTx(true);
         void flushPendingQueue().finally(() => setSavingTx(false));
       }
@@ -1916,9 +2145,9 @@ export function MoneyTrackerPreview() {
     setNotice(
       user
         ? !onlineRef.current
-          ? 'Saved offline — will auto-sync to Google Drive when online.'
-          : !getDriveAccessToken()
-            ? 'Saved locally — reconnect Google Drive to sync.'
+          ? 'Saved offline — will auto-sync when online.'
+          : !canCloudSync(userRef.current)
+            ? 'Saved locally — reconnect cloud sync.'
             : isLess
               ? 'Balance reduced & syncing...'
               : 'Balance added & syncing...'
@@ -2016,7 +2245,7 @@ export function MoneyTrackerPreview() {
         deviceId: deviceIdRef.current,
       };
       updatePendingQueue([...pendingOpsRef.current, op]);
-      if (onlineRef.current && getDriveAccessToken()) {
+      if (onlineRef.current && canCloudSync(userRef.current)) {
         setSavingTx(true);
         void flushPendingQueue().finally(() => setSavingTx(false));
       }
@@ -2039,9 +2268,9 @@ export function MoneyTrackerPreview() {
     setNotice(
       user
         ? !onlineRef.current
-          ? 'Saved offline — will auto-sync to Google Drive when online.'
-          : !getDriveAccessToken()
-            ? 'Saved locally — reconnect Google Drive to sync.'
+          ? 'Saved offline — will auto-sync when online.'
+          : !canCloudSync(userRef.current)
+            ? 'Saved locally — reconnect cloud sync.'
             : 'Expense saved & syncing...'
         : 'Expense saved.'
     );
@@ -2050,7 +2279,12 @@ export function MoneyTrackerPreview() {
   function openProfileModal() {
     setMenuOpen(false);
     setProfileName(data.profile?.name || '');
-    setProfileContact(data.profile?.contact || '');
+    const activeAccount = user
+      ? isPhoneAuthEmail(user.email)
+        ? formatPhoneLabel(user.email)
+        : user.email || ''
+      : '';
+    setProfileContact(activeAccount || data.profile?.contact || '');
     setProfilePhoto(data.profile?.photo || '');
     setAccountError('');
     setPinMode('idle');
@@ -2081,16 +2315,24 @@ export function MoneyTrackerPreview() {
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     const safeName = profileName.trim().slice(0, 80);
-    const safeContact = profileContact.trim().slice(0, 120);
+    const activeAccount = user
+      ? isPhoneAuthEmail(user.email)
+        ? formatPhoneLabel(user.email)
+        : user.email || ''
+      : '';
+    const safeContact = (activeAccount || profileContact.trim()).slice(0, 120);
+    const safePhoto =
+      profilePhoto && profilePhoto.length <= 100_000 ? profilePhoto : '';
 
-    // Keep photo strictly on this device (never uploaded to Google Drive)
-    saveLocalPhoto(profilePhoto);
+    // Save locally AND sync compressed photo + name across all phones
+    saveLocalPhoto(safePhoto);
 
     const nowMs = Date.now();
     mutateDriveDoc((syncDoc) => {
       syncDoc.profile = {
         name: safeName,
         contact: safeContact,
+        photo: safePhoto,
         updatedMs: nowMs,
         deviceId: deviceIdRef.current,
       };
@@ -2101,14 +2343,14 @@ export function MoneyTrackerPreview() {
       profile: {
         name: safeName,
         contact: safeContact,
-        photo: profilePhoto,
+        photo: safePhoto,
       },
     };
     setProfileOpen(false);
     persistLocal(
       next,
-      user && onlineRef.current && getDriveAccessToken()
-        ? 'Profile saved & syncing to Drive...'
+      user && onlineRef.current && canCloudSync(userRef.current)
+        ? 'Profile saved & syncing...'
         : 'Profile saved.'
     );
   }
@@ -2450,7 +2692,7 @@ export function MoneyTrackerPreview() {
         deviceId: deviceIdRef.current,
       };
       updatePendingQueue([...pendingOpsRef.current, op]);
-      if (onlineRef.current && getDriveAccessToken()) {
+      if (onlineRef.current && canCloudSync(userRef.current)) {
         setSavingTx(true);
         void flushPendingQueue().finally(() => setSavingTx(false));
       }
@@ -2461,9 +2703,9 @@ export function MoneyTrackerPreview() {
     setNotice(
       user
         ? !onlineRef.current
-          ? 'Updated offline — will auto-sync to Google Drive when online.'
-          : !getDriveAccessToken()
-            ? 'Updated locally — reconnect Google Drive to sync.'
+          ? 'Updated offline — will auto-sync when online.'
+          : !canCloudSync(userRef.current)
+            ? 'Updated locally — reconnect cloud sync.'
             : 'Transaction updated & syncing...'
         : 'Transaction updated.'
     );
@@ -2544,7 +2786,7 @@ export function MoneyTrackerPreview() {
         deviceId: deviceIdRef.current,
       };
       updatePendingQueue([...pendingOpsRef.current, op]);
-      if (onlineRef.current && getDriveAccessToken()) {
+      if (onlineRef.current && canCloudSync(userRef.current)) {
         setSavingTx(true);
         void flushPendingQueue().finally(() => setSavingTx(false));
       }
@@ -2555,9 +2797,9 @@ export function MoneyTrackerPreview() {
     setNotice(
       user
         ? !onlineRef.current
-          ? 'Deleted offline — will auto-sync to Google Drive when online.'
-          : !getDriveAccessToken()
-            ? 'Deleted locally — reconnect Google Drive to sync.'
+          ? 'Deleted offline — will auto-sync when online.'
+          : !canCloudSync(userRef.current)
+            ? 'Deleted locally — reconnect cloud sync.'
             : 'Transaction deleted & syncing...'
         : 'Transaction deleted.'
     );
@@ -2827,17 +3069,20 @@ export function MoneyTrackerPreview() {
       ? data.pinLock.pinLength
       : 0;
   const totalDots = Math.min(6, Math.max(4, knownPinLen, pinEntry.length));
+  const isPhoneAccount = isPhoneAuthEmail(user?.email);
   const statusLabel = user
     ? !online
       ? pendingOps.length > 0
         ? `Offline (${pendingOps.length})`
         : 'Offline'
-      : syncState === 'needs_reconnect' || !driveConnected
+      : !isPhoneAccount && (syncState === 'needs_reconnect' || !driveConnected)
         ? 'Reconnect Drive'
         : pendingOps.length > 0
           ? `Syncing ${pendingOps.length}`
           : syncState === 'synced'
-            ? 'Drive Synced'
+            ? isPhoneAccount
+              ? 'Cloud Synced'
+              : 'Drive Synced'
             : syncState === 'syncing'
               ? 'Syncing'
               : 'Sync issue'
@@ -3989,7 +4234,7 @@ export function MoneyTrackerPreview() {
                         </button>
                       )}
                     </div>
-                    <p className={`text-[11px] ${mutedCls}`}>Photo stays saved on this device</p>
+                    <p className={`text-[11px] ${mutedCls}`}>Photo &amp; name sync across your phones</p>
                     <input
                       ref={photoInputRef}
                       type="file"
@@ -4017,18 +4262,30 @@ export function MoneyTrackerPreview() {
 
                   <label
                     htmlFor="preview-profile-contact"
-                    className={`mt-2.5 block text-[13px] font-semibold ${textCls}`}
+                    className={`mt-2.5 flex items-center justify-between gap-2 text-[13px] font-semibold ${textCls}`}
                   >
-                    Phone / Email <span className={`font-normal ${mutedCls}`}>(Optional)</span>
+                    <span>{user ? 'Account Info' : 'Phone / Email'} {!user && <span className={`font-normal ${mutedCls}`}>(Optional)</span>}</span>
+                    {user && (
+                      <span className={`text-[10.5px] font-semibold ${darkMode ? 'text-[#4ade80]' : 'text-[#198754]'}`}>
+                        {isPhoneAccount ? 'Phone + PIN Account' : 'Google Account'}
+                      </span>
+                    )}
                   </label>
                   <input
                     id="preview-profile-contact"
                     type="text"
                     maxLength={120}
-                    value={profileContact}
+                    readOnly={Boolean(user)}
+                    value={
+                      user
+                        ? isPhoneAccount
+                          ? formatPhoneLabel(user.email)
+                          : user.email || ''
+                        : profileContact
+                    }
                     onChange={(e) => setProfileContact(e.target.value)}
                     placeholder="e.g. 017XX-XXXXXX"
-                    className={`mt-1 w-full rounded-[10px] border px-3 py-2 text-[14px] focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls}`}
+                    className={`mt-1 w-full rounded-[10px] border px-3 py-2 text-[14px] focus:border-[#198754] focus:outline-none focus:ring-2 focus:ring-[#198754]/20 ${inputCls} ${user ? 'opacity-90' : ''}`}
                   />
 
                   <button
@@ -4076,60 +4333,99 @@ export function MoneyTrackerPreview() {
                   </div>
 
                   {!user ? (
-                    <div className="mt-2">
-                      <p className={`text-[12px] leading-relaxed ${mutedCls}`}>
-                        Connect Google Drive to sync transactions, balance, notes, and custom categories in a private app-only folder across all your devices.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={handleGoogleSignIn}
-                        disabled={authBusy}
-                        className={`mt-2.5 flex w-full items-center justify-center gap-2 rounded-[10px] border px-3 py-2.5 text-[13px] font-bold transition-transform active:scale-[0.98] disabled:opacity-60 ${outlineBtnCls}`}
-                      >
-                        <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-                          <path
-                            fill="#4285F4"
-                            d="M23.49 12.27c0-.81-.07-1.6-.21-2.36H12v4.47h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.72z"
-                          />
-                          <path
-                            fill="#34A853"
-                            d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.29v3.11A12 12 0 0 0 12 24z"
-                          />
-                          <path
-                            fill="#FBBC05"
-                            d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l3.99-3.11z"
-                          />
-                          <path
-                            fill="#EA4335"
-                            d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l3.99 3.11c.95-2.84 3.6-4.95 6.72-4.95z"
-                          />
-                        </svg>
-                        <span>{authBusy ? 'Connecting...' : 'Continue with Google Drive'}</span>
-                      </button>
+                    <div className="mt-2 space-y-3">
+                      <div className={`rounded-[12px] border p-3 ${subBoxCls}`}>
+                        <div className={`text-[12px] font-bold ${textCls}`}>
+                          Phone Number + PIN Login (Free)
+                        </div>
+                        <p className={`mt-0.5 text-[11px] leading-relaxed ${mutedCls}`}>
+                          No Google Drive setup needed. Use the same Phone Number &amp; 4–6 digit PIN on any phone to sync everything — and the same PIN locks balance &amp; transaction edits.
+                        </p>
+                        <input
+                          type="tel"
+                          inputMode="tel"
+                          maxLength={20}
+                          value={phoneLoginInput}
+                          onChange={(e) => setPhoneLoginInput(e.target.value)}
+                          placeholder="Phone number (e.g. 017XX-XXXXXX)"
+                          className={`mt-2 w-full rounded-[9px] border px-3 py-2 text-[13px] focus:border-[#0d9488] focus:outline-none ${inputCls}`}
+                        />
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={phonePinInput}
+                          onChange={(e) => setPhonePinInput(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                          placeholder="4–6 digit PIN"
+                          className={`mt-2 w-full rounded-[9px] border px-3 py-2 text-[13px] tracking-[0.2em] focus:border-[#0d9488] focus:outline-none ${inputCls}`}
+                        />
+                        <div className="mt-2.5 grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handlePhonePinAuth('login')}
+                            disabled={authBusy}
+                            className="rounded-[9px] bg-gradient-to-r from-[#0d9488] to-[#0284c7] px-3 py-2 text-[12.5px] font-bold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
+                          >
+                            {authBusy ? 'Please wait...' : 'Login'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handlePhonePinAuth('signup')}
+                            disabled={authBusy}
+                            className={`rounded-[9px] border px-3 py-2 text-[12.5px] font-bold transition-transform active:scale-[0.98] disabled:opacity-60 ${outlineBtnCls}`}
+                          >
+                            Create Account
+                          </button>
+                        </div>
+                      </div>
+
+                      <details className={`rounded-[10px] border px-3 py-2 ${subBoxCls}`}>
+                        <summary className={`cursor-pointer text-[11.5px] font-semibold ${mutedCls}`}>
+                          Or use Google Drive Sync (Optional)
+                        </summary>
+                        <button
+                          type="button"
+                          onClick={handleGoogleSignIn}
+                          disabled={authBusy}
+                          className={`mt-2.5 flex w-full items-center justify-center gap-2 rounded-[10px] border px-3 py-2 text-[12.5px] font-bold transition-transform active:scale-[0.98] disabled:opacity-60 ${outlineBtnCls}`}
+                        >
+                          <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+                            <path fill="#4285F4" d="M23.49 12.27c0-.81-.07-1.6-.21-2.36H12v4.47h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.72z" />
+                            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.29v3.11A12 12 0 0 0 12 24z" />
+                            <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.6H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.4l3.99-3.11z" />
+                            <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.6l3.99 3.11c.95-2.84 3.6-4.95 6.72-4.95z" />
+                          </svg>
+                          <span>{authBusy ? 'Connecting...' : 'Continue with Google Drive'}</span>
+                        </button>
+                      </details>
                     </div>
                   ) : (
                     <div className={`mt-2 rounded-[10px] border p-2.5 ${subBoxCls}`}>
                       <div className={`truncate text-[12px] font-semibold ${textCls}`}>
-                        {user.email}
+                        {isPhoneAccount ? `Phone: ${formatPhoneLabel(user.email)}` : user.email}
                       </div>
                       <div className={`mt-0.5 text-[11px] ${mutedCls}`}>
                         {!online
                           ? pendingOps.length > 0
                             ? `Offline — ${pendingOps.length} pending (auto-syncs when online)`
-                            : 'Offline — auto-syncs to Drive when online'
-                          : syncState === 'needs_reconnect' || !driveConnected
+                            : 'Offline — auto-syncs when online'
+                          : !isPhoneAccount && (syncState === 'needs_reconnect' || !driveConnected)
                             ? 'Drive session paused — reconnect to resume auto-sync'
                             : syncState === 'syncing'
-                              ? 'Syncing with Google Drive...'
+                              ? isPhoneAccount
+                                ? 'Syncing with Cloud...'
+                                : 'Syncing with Google Drive...'
                               : syncState === 'synced'
                                 ? driveLastSyncMs > 0
-                                  ? `Synced via Drive (${netLabel}) · ${new Date(driveLastSyncMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                                  : `Synced via Google Drive (${netLabel})`
-                                : 'Drive sync needs attention — will retry'}
+                                  ? `Synced (${netLabel}) · ${new Date(driveLastSyncMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                                  : isPhoneAccount
+                                    ? `Synced via Cloud (${netLabel})`
+                                    : `Synced via Google Drive (${netLabel})`
+                                : 'Sync needs attention — will retry'}
                       </div>
 
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                        {syncState === 'needs_reconnect' || !driveConnected ? (
+                        {!isPhoneAccount && (syncState === 'needs_reconnect' || !driveConnected) ? (
                           <button
                             type="button"
                             onClick={() => void handleReconnectDrive()}
@@ -4169,9 +4465,11 @@ export function MoneyTrackerPreview() {
 
                       <div className={`mt-2.5 border-t pt-2.5 ${dividerCls}`}>
                         <p className={`text-[10px] leading-relaxed ${mutedCls}`}>
-                          Private app-only Google Drive folder syncs transactions, balance, notes, and custom categories across all phones signed into this Gmail with duplicate prevention &amp; automatic conflict merge.
+                          {isPhoneAccount
+                            ? 'Free cloud sync active! Log in with this same Phone Number & PIN on any phone to get identical balance, transactions, notes, and custom categories.'
+                            : 'Private app-only Google Drive folder syncs transactions, balance, notes, and custom categories across all phones signed into this Gmail.'}
                         </p>
-                        {driveConnected && online && (
+                        {!isPhoneAccount && driveConnected && online && (
                           <button
                             type="button"
                             onClick={requestResetDriveBackup}
